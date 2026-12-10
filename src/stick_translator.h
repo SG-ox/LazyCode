@@ -1,0 +1,44 @@
+// =============================================================================
+//  stick_translator.h : relative mouse motion -> absolute right-stick deflection.
+//
+//  A mouse reports DISPLACEMENT (counts moved since the last report), while a
+//  controller camera is RATE controlled (stick deflection = turn speed). The
+//  translator therefore estimates mouse VELOCITY and maps it to deflection:
+//
+//      counts --> interval-aware velocity (counts/s) --> stop detection
+//             --> smoothing --> normalise --> zero snap --> curve
+//             --> anti-deadzone + turn cap --> int16 stick axes
+//
+//  Each stage is explained in stick_translator.cpp.
+// =============================================================================
+#pragma once
+
+#include <stdint.h>
+#include "config.h"
+
+class StickTranslator {
+ public:
+  explicit StickTranslator(const cfg::StickTuning& tuning = cfg::MOUSE_AIM);
+
+  // Feed the counts accumulated over the last `dt_s` seconds and get the new
+  // stick position. Call at a fixed rate (1 kHz), including when dx = dy = 0,
+  // so smoothing and decay run on time, not on report arrival.
+  void update(int32_t dx, int32_t dy, float dt_s);
+
+  int16_t x() const { return out_x_; }  // + = right
+  int16_t y() const { return out_y_; }  // + = up (XInput convention)
+
+  void  reset();
+  void  set_sensitivity(float s);
+  float sensitivity() const { return t_.sensitivity; }
+  const cfg::StickTuning& tuning() const { return t_; }
+
+ private:
+  cfg::StickTuning t_;
+  float vx_ = 0.0f, vy_ = 0.0f;            // smoothed velocity, counts/s
+  float held_vx_ = 0.0f, held_vy_ = 0.0f;  // velocity of the latest report, counts/s
+  float since_motion_s_ = 0.0f;            // time since the last tick with motion
+  float interval_s_ = 0.008f;              // learned mouse report interval (starts at 125 Hz)
+  bool  stopped_ = true;
+  int16_t out_x_ = 0, out_y_ = 0;
+};
