@@ -1,6 +1,6 @@
 # kbm2pad desktop (stage 1: software only)
 
-A Windows app that turns your keyboard and mouse into a **virtual Xbox 360 controller**. It needs no hardware. It runs the same translation code (`lib/kbm_core`) as the RP2040 firmware, so the mapping and aim behave the same on the hardware bridge.
+A Windows app that turns your keyboard and mouse into a **virtual Xbox 360 controller**, with a dark window where you click a button on a drawn controller and press the key you want for it. It needs no hardware. It runs the same translation code (`lib/kbm_core`) as the RP2040 firmware, so the mapping and aim behave the same on the hardware bridge.
 
 ```
 keyboard ─┐   WinAPI hooks      lib/kbm_core       ViGEmBus driver
@@ -39,24 +39,38 @@ The result is `build-desktop\Release\kbm2pad.exe`.
 
 ## Use
 
-1. Run `kbm2pad.exe`. The console shows `Virtual Xbox 360 controller connected.`
+1. Run `kbm2pad.exe`. The sidebar shows **Controller on, player 1** once the virtual pad is plugged in.
    Check with Windows' **Set up USB game controllers** (`joy.cpl`): an "Xbox 360 Controller for Windows" appears.
 2. Start the game and click into its window.
-3. Press **F12**. Capture turns **ON**: keyboard and mouse now drive the controller and are hidden from Windows and the game.
-4. Press **F12** again to get your normal keyboard and mouse back (for example, to alt-tab).
+3. Press **F12**. Capture turns **on**: keyboard and mouse now drive the controller and are hidden from Windows and the game.
+4. Press **F12** again to get your normal keyboard and mouse back (for example, to alt-tab or to change a setting).
 
-Default keys (all of them can be changed in the profile):
+Closing the window quits and unplugs the virtual controller. Only one copy runs at a time: starting it again brings the open window to the front.
+
+**Safety:** Ctrl+Alt+Del always works, even while capturing. If anything goes wrong, open Task Manager and end `kbm2pad.exe`. Windows removes its hooks immediately.
+
+### The window
+
+| Page | What you do there |
+|---|---|
+| **Buttons & triggers** | A drawing of the controller with a label for every button. Click a button or its label, then **+ Add** and press any key or mouse button (the wheel works too). Each key can be Normal, **Toggle** (press once to hold) or **Turbo** (repeats while held). The Base / Layer 2 / Layer 3 switch at the top edits the layers. Pressed buttons light up live while you play. |
+| **Sticks & aim** | WASD keys, opposite-key behaviour, diagonals, walk. Mouse aim: sensitivity, speed for full tilt, anti-deadzone, curve, smoothing, with a live stick view and a response graph. Trigger pull, wheel timing, macro timing, the sensitivity and aim hotkeys. **Advanced** shows every remaining value. |
+| **Back paddles** | P1 to P4 on a drawing of the back. Give each a name and a key, and choose what it presses: one button, several together, or a sequence. |
+| **All bindings** | Every binding in one table, with a filter. One key can press up to 4 buttons, as Together or Sequence, in any layer. |
+| **Profiles & settings** | New, duplicate, rename, import, export, reset and delete profiles. Capture key, input hiding, update rate, start with Windows. |
+| **Log** | What the app has been doing, with **Copy all** for bug reports. |
+
+Every change is used at once, even mid-game, and saved automatically. Hover the **?** marks for an explanation of each setting. Ctrl+click a slider to type an exact value.
+
+Default keys (all of them can be changed):
 
 | Key | Action |
 |---|---|
-| F12 | Capture on/off (never sent to the game; set in `settings.json`) |
+| F12 | Capture on/off (never sent to the game) |
 | F8 | Mouse aim on/off |
 | Page Up / Page Down / End | Sensitivity +10 % / -10 % / reset |
-| Ctrl+C or close the window | Quit; the virtual controller is unplugged |
 
-The bottom line of the console shows live stick values, triggers and pressed buttons. You can tune with it before you even open a game.
-
-**Safety:** Ctrl+Alt+Del always works, even while capturing. If anything goes wrong, open Task Manager and end `kbm2pad.exe`. Windows removes its hooks immediately.
+Command line: `kbm2pad.exe --profile "Elden Ring"` starts with that profile, `--minimized` starts minimized (used by "Start with Windows").
 
 ## Profiles
 
@@ -68,9 +82,9 @@ profiles\Default.json  the mapping and every tuning value
 profiles\names.txt     every key, mouse and controller name you can use
 ```
 
-**Edit a profile with any text editor and save: the app reloads it at once**, even while you play. If the file has a mistake, the console tells you the line and keeps using the previous version. A typo in one setting only skips that setting, with a warning.
+Everything the window changes is stored in these files, so you never have to open them. They are plain text for anyone who prefers that, or wants to share a profile: **edit one with any text editor and save, and the app reloads it at once**, even while you play. If the file has a mistake, the window shows the line and pauses editing until it is fixed, while the controller keeps the previous version. A typo in one setting only skips that setting, with a warning.
 
-To make another profile, copy `Default.json` to for example `Elden Ring.json` and set `"active_profile": "Elden Ring"` in `settings.json` (or start `kbm2pad.exe --profile "Elden Ring"`).
+The sections below describe the file format.
 
 ### Bindings
 
@@ -148,16 +162,17 @@ To make another profile, copy `Default.json` to for example `Elden Ring.json` an
 | `start_capturing` | `false` | Start with capture already on |
 | `block_input` | `true` | Hide keyboard and mouse from Windows while capturing. `false` is handy for testing |
 | `tick_hz` | `1000` | Translation rate |
-| `show_status_line` | `true` | Live line at the bottom of the console |
+| `window_width`, `window_height` | `1360`, `860` | Window size, remembered on exit |
 
-Changes to `settings.json` apply the next time the app starts.
+The Profiles & settings page changes all of these. Edits to the file by hand apply the next time the app starts.
 
 ## How it works
 
 * **Keyboard, mouse buttons, wheel:** `WH_KEYBOARD_LL` / `WH_MOUSE_LL` hooks. While capturing, the hooks return 1, which stops the event from reaching any program. Keys are identified by **scan code** (physical position) and converted to USB HID codes, the same codes a USB keyboard sends to the RP2040. WASD stays WASD on Romanian, QWERTZ or any other layout, and AltGr's fake Ctrl is filtered out.
-* **Mouse motion:** Raw Input, which gives the sensor's true counts without Windows pointer acceleration, the same numbers the firmware reads. If a Windows build stops Raw Input while the hook blocks the mouse, the app detects it and switches to measuring motion in the hook. The console says which source is active.
+* **Mouse motion:** Raw Input, which gives the sensor's true counts without Windows pointer acceleration, the same numbers the firmware reads. If a Windows build stops Raw Input while the hook blocks the mouse, the app detects it and switches to measuring motion in the hook. The Log page says which source is active.
 * **Translation:** a 1 kHz thread (high-resolution waitable timer) runs `InputMapper` from `lib/kbm_core`, which is exactly the code the firmware runs on Core 0.
 * **Output:** ViGEmClient plugs a virtual Xbox 360 pad into ViGEmBus and sends updates only when the state changes.
+* **Window:** Dear ImGui on Direct3D 11. It redraws slowly while in the background, so it costs almost nothing while you play. The controller drawings are vector shapes in `src/gui/controller_art.h`, generated by `tools/controller_art.py`.
 * **No stuck keys:** keys held when capture starts still have their release delivered to Windows, and capture off releases everything on the virtual pad.
 
 ## Known limits (and why the hardware stage exists)

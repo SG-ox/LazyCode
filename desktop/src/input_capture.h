@@ -21,11 +21,12 @@
 #pragma once
 
 #include "input_state.h"
+#include "profile.h"
 
 namespace capture {
 
-// Install hooks and register for Raw Input. Call from the main (message loop)
-// thread. Returns false and prints the reason on failure.
+// Install hooks and register for Raw Input. Call from the thread that pumps
+// messages for them (the engine's input thread). Returns false and prints the reason on failure.
 bool start(InputState* state);
 void stop();
 
@@ -40,5 +41,13 @@ bool using_motion_fallback();
 
 // Incremented every time capture is toggled (lets the UI thread notice).
 unsigned toggle_count();
+
+// Learn mode (GUI "press a key"): the next key press anywhere, or mouse button
+// / wheel inside the learn box, is reported by learn_result() and swallowed.
+void learn_begin();
+void learn_cancel();
+bool learning();
+bool learn_result(cfg::Input& out);  // true once per learned input
+void set_learn_box(long left, long top, long right, long bottom);  // screen pixels
 
 }  // namespace capture

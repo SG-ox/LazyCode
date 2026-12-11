@@ -5,6 +5,7 @@
 #include <bitset>
 #include <stdio.h>
 
+#include "core_log.h"
 #include "profile.h"
 #include "scancode_map.h"
 
@@ -20,6 +21,27 @@ std::atomic<bool>     g_fallback{false};
 std::atomic<unsigned> g_toggles{0};
 std::atomic<uint8_t>  g_toggle_key{0x45};  // F12
 std::atomic<bool>     g_block{true};
+
+// Learn mode: the GUI asks for "the next key or mouse button". Keys are caught
+// anywhere; mouse buttons and the wheel only inside the GUI's learn box
+// (screen coordinates), so the rest of the window stays clickable.
+std::atomic<bool>     g_learning{false};
+std::atomic<bool>     g_learn_done{false};
+std::atomic<uint16_t> g_learned{0};  // Source << 8 | code
+std::atomic<long>     g_learn_l{0}, g_learn_t{0}, g_learn_r{0}, g_learn_b{0};
+uint8_t g_swallow_key_up = 0;     // the learned key's release is hidden too
+uint8_t g_swallow_button_up = 0;
+
+void learn_store(cfg::Input in) {
+  g_learned.store((uint16_t)(((uint16_t)in.source << 8) | in.code));
+  g_learning.store(false);
+  g_learn_done.store(true);
+}
+
+bool in_learn_box(POINT p) {
+  return p.x >= g_learn_l.load() && p.x < g_learn_r.load() && p.y >= g_learn_t.load() &&
+         p.y < g_learn_b.load();
+}
 
 // Everything below is only touched on the main thread (hooks and WM_INPUT are
 // both dispatched there), so it needs no locking.
@@ -50,6 +72,17 @@ LRESULT CALLBACK keyboard_proc(int code, WPARAM wp, LPARAM lp) {
   const uint8_t vk = (uint8_t)(k->vkCode & 0xFF);
   const uint8_t usage =
       scancode_to_hid(k->scanCode, (k->flags & LLKHF_EXTENDED) != 0, k->vkCode);
+
+  // Learn mode comes first, so any key (even the capture key) can be learned.
+  if (g_learning.load() && down && usage != 0) {
+    learn_store(cfg::key_input(usage));
+    g_swallow_key_up = usage;
+    return 1;
+  }
+  if (!down && usage != 0 && usage == g_swallow_key_up) {
+    g_swallow_key_up = 0;
+    return 1;
+  }
 
   // Capture toggle: handled here, never forwarded.
   if (usage != 0 && usage == g_toggle_key.load()) {
@@ -100,6 +133,27 @@ LRESULT CALLBACK mouse_proc(int code, WPARAM wp, LPARAM lp) {
 
   bool down = false;
   const uint8_t mask = button_mask(wp, m->mouseData, down);
+
+  if (g_learning.load() && in_learn_box(m->pt)) {
+    if (mask && down) {
+      uint8_t button = 0;
+      while (button < 8 && !(mask & (1u << button))) button++;
+      learn_store(cfg::mouse_input(button));
+      g_swallow_button_up = mask;
+      return 1;
+    }
+    if (wp == WM_MOUSEWHEEL) {
+      const short delta = (short)HIWORD(m->mouseData);
+      if (delta != 0) {
+        learn_store(cfg::Input{delta > 0 ? cfg::Source::WheelUp : cfg::Source::WheelDown, 0});
+        return 1;
+      }
+    }
+  }
+  if (mask && !down && (g_swallow_button_up & mask)) {
+    g_swallow_button_up &= (uint8_t)~mask;
+    return 1;
+  }
 
   if (!g_capturing.load()) {
     if (mask) g_os_buttons = down ? (g_os_buttons | mask) : (g_os_buttons & ~mask);
@@ -175,6 +229,30 @@ LRESULT CALLBACK raw_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
 // -----------------------------------------------------------------------------
 namespace capture {
 
+void learn_begin() {
+  g_learn_done.store(false);
+  g_learning.store(true);
+}
+
+void learn_cancel() { g_learning.store(false); }
+
+bool learning() { return g_learning.load(); }
+
+bool learn_result(cfg::Input& out) {
+  if (!g_learn_done.exchange(false)) return false;
+  const uint16_t v = g_learned.load();
+  out.source = (cfg::Source)(v >> 8);
+  out.code = (uint8_t)(v & 0xFF);
+  return true;
+}
+
+void set_learn_box(long left, long top, long right, long bottom) {
+  g_learn_l.store(left);
+  g_learn_t.store(top);
+  g_learn_r.store(right);
+  g_learn_b.store(bottom);
+}
+
 void configure(uint8_t toggle_key, bool block_input) {
   g_toggle_key.store(toggle_key);
   g_block.store(block_input);
@@ -190,14 +268,14 @@ bool start(InputState* state) {
   wc.hInstance = inst;
   wc.lpszClassName = L"kbm2pad_raw_input";
   if (!RegisterClassExW(&wc)) {
-    fprintf(stderr, "RegisterClassEx failed (%lu)\n", GetLastError());
+    core_log("RegisterClassEx failed (%lu)\n", GetLastError());
     return false;
   }
   // Message-only window: invisible, only receives WM_INPUT.
   g_raw_wnd = CreateWindowExW(0, wc.lpszClassName, L"kbm2pad", 0, 0, 0, 0, 0, HWND_MESSAGE,
                               nullptr, inst, nullptr);
   if (!g_raw_wnd) {
-    fprintf(stderr, "CreateWindowEx failed (%lu)\n", GetLastError());
+    core_log("CreateWindowEx failed (%lu)\n", GetLastError());
     return false;
   }
 
@@ -207,14 +285,14 @@ bool start(InputState* state) {
   rid.dwFlags = RIDEV_INPUTSINK;    // receive even when not in the foreground
   rid.hwndTarget = g_raw_wnd;
   if (!RegisterRawInputDevices(&rid, 1, sizeof(rid))) {
-    fprintf(stderr, "Raw Input unavailable (%lu), using hook motion\n", GetLastError());
+    core_log("Raw Input unavailable (%lu), using hook motion\n", GetLastError());
     g_fallback.store(true);
   }
 
   g_kb_hook = SetWindowsHookExW(WH_KEYBOARD_LL, keyboard_proc, inst, 0);
   g_mouse_hook = SetWindowsHookExW(WH_MOUSE_LL, mouse_proc, inst, 0);
   if (!g_kb_hook || !g_mouse_hook) {
-    fprintf(stderr, "SetWindowsHookEx failed (%lu)\n", GetLastError());
+    core_log("SetWindowsHookEx failed (%lu)\n", GetLastError());
     stop();
     return false;
   }

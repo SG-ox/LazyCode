@@ -267,12 +267,13 @@ bool profile_from_json(const std::string& text, ProfileDoc& out,
         if (n->is_string()) d.paddle_names[paddle - 1] = n->get<std::string>();
     }
     const json* in = r.field(e, "input");
-    if (!in || !in->is_string() || in->get<std::string>().empty()) {
-      if (!paddle) r.warn(path, "missing \"input\"");
-      return;  // an unassigned paddle is fine
-    }
+    const bool no_input = !in || !in->is_string() || in->get<std::string>().empty();
     cfg::Binding b;
-    if (!names::parse_input(in->get<std::string>(), b.input)) {
+    if (no_input) {
+      if (!paddle) { r.warn(path, "missing \"input\""); return; }
+      // A paddle without a key yet may still have its buttons chosen.
+      if (!e.contains("target") && !e.contains("targets")) return;
+    } else if (!names::parse_input(in->get<std::string>(), b.input)) {
       r.warn(path, "unknown key or mouse input '" + in->get<std::string>() + "'");
       return;
     }

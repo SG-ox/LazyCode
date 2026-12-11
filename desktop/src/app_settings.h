@@ -25,7 +25,8 @@ struct AppSettings {
   bool start_capturing = false;  // off is safer: switch to the game first
   bool block_input = true;       // hide keyboard/mouse from Windows while capturing
   uint32_t tick_hz = 1000;       // translation rate, same 1 ms tick as the firmware
-  bool show_status_line = true;  // live stick / button line in the console
+  int window_w = 1360;           // last window size (unscaled pixels)
+  int window_h = 860;
 };
 
 namespace paths {

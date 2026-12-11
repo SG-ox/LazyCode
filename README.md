@@ -18,7 +18,7 @@ LazyCode/
 └── platformio.ini
 ```
 
-**Start with [`desktop/README.md`](desktop/README.md).** On the PC, the mapping and aim settings live in profile files that you edit while the app runs. The firmware uses the same engine with the built-in profile from `lib/kbm_core/src/default_profile.cpp`.
+**Start with [`desktop/README.md`](desktop/README.md).** On the PC, a window lets you click a button on a drawn controller and press the key for it; the mapping and aim settings are saved as profile files. The firmware uses the same engine with the built-in profile from `lib/kbm_core/src/default_profile.cpp`.
 
 ---
 

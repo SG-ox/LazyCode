@@ -114,8 +114,10 @@ bool load_settings(AppSettings& s, std::vector<std::string>& warnings, std::stri
     } else if (k == "tick_hz") {
       if (v.is_number()) out.tick_hz = (uint32_t)std::clamp(v.get<double>(), 125.0, 2000.0);
       else bad("should be a number");
+    } else if (k == "window_width" || k == "window_height") {
+      if (v.is_number_integer()) (k == "window_width" ? out.window_w : out.window_h) = std::clamp(v.get<int>(), 600, 8000);
     } else if (k == "show_status_line") {
-      if (v.is_boolean()) out.show_status_line = v.get<bool>(); else bad("should be true or false");
+      // older versions (console app); ignored
     } else {
       bad("unknown setting, ignored");
     }
@@ -132,6 +134,7 @@ bool save_settings(const AppSettings& s, std::string& error) {
   j["start_capturing"] = s.start_capturing;
   j["block_input"] = s.block_input;
   j["tick_hz"] = s.tick_hz;
-  j["show_status_line"] = s.show_status_line;
+  j["window_width"] = s.window_w;
+  j["window_height"] = s.window_h;
   return write_text_file(paths::settings_file(), j.dump(2) + "\n", error);
 }

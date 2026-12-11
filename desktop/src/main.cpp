@@ -1,353 +1,282 @@
 // =============================================================================
-//  kbm2pad (desktop) : keyboard + mouse -> virtual Xbox 360 controller.
+//  kbm2pad (desktop) : keyboard + mouse -> virtual Xbox 360 controller, with a
+//  GUI to map every button and tune the aim.
 //
-//  The software-only stage of the project. It runs exactly the same
-//  translation code (lib/kbm_core) as the RP2040 firmware:
-//
+//  It runs exactly the same translation code (lib/kbm_core) as the RP2040
+//  firmware:
 //    firmware : USB host  -> shared_input -> InputMapper -> USB XInput device
 //    desktop  : WinAPI hooks -> InputState -> InputMapper -> ViGEm virtual pad
 //
-//  Threads
-//    main   : message loop for the low-level hooks and Raw Input
-//    worker : 1 kHz tick (high resolution waitable timer), translation, ViGEm
+//  Threads: GUI (this file, Dear ImGui + Direct3D 11), plus the engine's input
+//  and 1 kHz worker threads (engine.cpp).
+//
+//  kbm2pad.exe [--profile NAME] [--minimized]
 // =============================================================================
 #include <windows.h>
-#include <timeapi.h>
+#include <d3d11.h>
+#include <dwmapi.h>
+#include <shellapi.h>
 
-#include <atomic>
-#include <filesystem>
-#include <memory>
-#include <mutex>
-#include <stdarg.h>
-#include <stdio.h>
-#include <string.h>
 #include <string>
-#include <thread>
 
-#include "app_settings.h"
+#include "imgui.h"
+#include "imgui_impl_dx11.h"
+#include "imgui_impl_win32.h"
+
 #include "core_log.h"
-#include "input_capture.h"
-#include "input_mapper.h"
-#include "input_state.h"
-#include "names.h"
-#include "profile_io.h"
-#include "virtual_pad.h"
+#include "engine.h"
+#include "gui/app.h"
+#include "gui/theme.h"
 
-#ifndef CREATE_WAITABLE_TIMER_HIGH_RESOLUTION
-#define CREATE_WAITABLE_TIMER_HIGH_RESOLUTION 0x00000002
-#endif
+extern IMGUI_IMPL_API LRESULT ImGui_ImplWin32_WndProcHandler(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam);
 
 namespace {
 
-std::atomic<bool> g_running{true};
-DWORD g_main_thread_id = 0;
-std::mutex g_console;
+ID3D11Device* g_device = nullptr;
+ID3D11DeviceContext* g_context = nullptr;
+IDXGISwapChain* g_swapchain = nullptr;
+ID3D11RenderTargetView* g_rtv = nullptr;
+bool g_occluded = false;
+UINT g_resize_w = 0, g_resize_h = 0;
+float g_dpi_scale = 1.0f;
+bool g_dpi_changed = false;
 
-}  // namespace
+constexpr const wchar_t* WINDOW_CLASS = L"kbm2pad_window";
 
-// Logging hook for lib/kbm_core. Clears the live status line first so the
-// message starts on a clean line.
-void core_log(const char* fmt, ...) {
-  std::lock_guard<std::mutex> lock(g_console);
-  printf("\r%-110s\r", "");
-  va_list ap;
-  va_start(ap, fmt);
-  vprintf(fmt, ap);
-  va_end(ap);
-  fflush(stdout);
-}
-
-namespace {
-
-BOOL WINAPI console_ctrl_handler(DWORD type) {
-  switch (type) {
-    case CTRL_C_EVENT:
-    case CTRL_BREAK_EVENT:
-    case CTRL_CLOSE_EVENT:
-    case CTRL_LOGOFF_EVENT:
-    case CTRL_SHUTDOWN_EVENT:
-      g_running.store(false);
-      PostThreadMessageW(g_main_thread_id, WM_QUIT, 0, 0);
-      if (type == CTRL_CLOSE_EVENT) Sleep(500);  // give main() time to clean up
-      return TRUE;
-    default:
-      return FALSE;
+void create_rtv() {
+  ID3D11Texture2D* back = nullptr;
+  g_swapchain->GetBuffer(0, IID_PPV_ARGS(&back));
+  if (back) {
+    g_device->CreateRenderTargetView(back, nullptr, &g_rtv);
+    back->Release();
   }
 }
 
-void print_status(const XInputReport& r, float sens, bool aim, int player, uint8_t layer) {
-  static const struct { uint16_t bit; const char* name; } kButtons[] = {
-    {XBTN::A, "A"}, {XBTN::B, "B"}, {XBTN::X, "X"}, {XBTN::Y, "Y"},
-    {XBTN::LB, "LB"}, {XBTN::RB, "RB"}, {XBTN::L3, "L3"}, {XBTN::R3, "R3"},
-    {XBTN::START, "Start"}, {XBTN::BACK, "Back"}, {XBTN::GUIDE, "Guide"},
-    {XBTN::DPAD_UP, "Up"}, {XBTN::DPAD_DOWN, "Down"}, {XBTN::DPAD_LEFT, "Left"},
-    {XBTN::DPAD_RIGHT, "Right"},
-  };
-  std::string btn;
-  for (const auto& b : kButtons) {
-    if (r.buttons & b.bit) {
-      btn += b.name;
-      btn += ' ';
+void cleanup_rtv() {
+  if (g_rtv) { g_rtv->Release(); g_rtv = nullptr; }
+}
+
+bool create_device(HWND hwnd) {
+  DXGI_SWAP_CHAIN_DESC sd{};
+  sd.BufferCount = 2;
+  sd.BufferDesc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+  sd.BufferDesc.RefreshRate.Numerator = 60;
+  sd.BufferDesc.RefreshRate.Denominator = 1;
+  sd.Flags = DXGI_SWAP_CHAIN_FLAG_ALLOW_MODE_SWITCH;
+  sd.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
+  sd.OutputWindow = hwnd;
+  sd.SampleDesc.Count = 1;
+  sd.Windowed = TRUE;
+  sd.SwapEffect = DXGI_SWAP_EFFECT_DISCARD;
+  const D3D_FEATURE_LEVEL levels[] = {D3D_FEATURE_LEVEL_11_0, D3D_FEATURE_LEVEL_10_0};
+  D3D_FEATURE_LEVEL got;
+  HRESULT hr = D3D11CreateDeviceAndSwapChain(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, 0, levels, 2,
+                                             D3D11_SDK_VERSION, &sd, &g_swapchain, &g_device, &got, &g_context);
+  if (hr == DXGI_ERROR_UNSUPPORTED)  // no GPU driver: software rendering
+    hr = D3D11CreateDeviceAndSwapChain(nullptr, D3D_DRIVER_TYPE_WARP, nullptr, 0, levels, 2, D3D11_SDK_VERSION, &sd,
+                                       &g_swapchain, &g_device, &got, &g_context);
+  if (hr != S_OK) return false;
+  create_rtv();
+  return true;
+}
+
+void cleanup_device() {
+  cleanup_rtv();
+  if (g_swapchain) { g_swapchain->Release(); g_swapchain = nullptr; }
+  if (g_context) { g_context->Release(); g_context = nullptr; }
+  if (g_device) { g_device->Release(); g_device = nullptr; }
+}
+
+LRESULT WINAPI wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
+  if (ImGui_ImplWin32_WndProcHandler(hwnd, msg, wp, lp)) return true;
+  switch (msg) {
+    case WM_SIZE:
+      if (wp == SIZE_MINIMIZED) return 0;
+      g_resize_w = (UINT)LOWORD(lp);
+      g_resize_h = (UINT)HIWORD(lp);
+      return 0;
+    case WM_GETMINMAXINFO: {
+      auto* mmi = reinterpret_cast<MINMAXINFO*>(lp);
+      mmi->ptMinTrackSize.x = (LONG)(1080 * g_dpi_scale);
+      mmi->ptMinTrackSize.y = (LONG)(700 * g_dpi_scale);
+      return 0;
     }
+    case WM_DPICHANGED: {
+      g_dpi_scale = HIWORD(wp) / 96.0f;
+      g_dpi_changed = true;
+      const RECT* r = reinterpret_cast<const RECT*>(lp);
+      SetWindowPos(hwnd, nullptr, r->left, r->top, r->right - r->left, r->bottom - r->top,
+                   SWP_NOZORDER | SWP_NOACTIVATE);
+      return 0;
+    }
+    case WM_SYSCOMMAND:
+      if ((wp & 0xfff0) == SC_KEYMENU) return 0;  // no Alt menu
+      break;
+    case WM_CLOSE:  // keep the window until its size is saved
+      PostQuitMessage(0);
+      return 0;
   }
-  std::lock_guard<std::mutex> lock(g_console);
-  char layer_txt[8] = "";
-  if (layer > 1) snprintf(layer_txt, sizeof(layer_txt), " L%u", layer);
-  printf("\r[%s] P%d LS %6d %6d  RS %6d %6d  LT %3u RT %3u  sens %.2f%s%s  %-28s",
-         capture::capturing() ? "ON " : "off", player + 1, r.lx, r.ly, r.rx, r.ry, r.lt, r.rt,
-         (double)sens, aim ? "" : " (aim off)", layer_txt, btn.c_str());
-  fflush(stdout);
+  return DefWindowProcW(hwnd, msg, wp, lp);
 }
 
-// -----------------------------------------------------------------------------
-//  Profile hand-over: the watcher thread loads files, the worker applies them.
-// -----------------------------------------------------------------------------
-struct ProfileSlot {
-  std::mutex m;
-  std::unique_ptr<cfg::Profile> pending;
-
-  void put(const cfg::Profile& p) {
-    std::lock_guard<std::mutex> lock(m);
-    pending = std::make_unique<cfg::Profile>(p);
-  }
-  std::unique_ptr<cfg::Profile> take() {
-    std::lock_guard<std::mutex> lock(m);
-    return std::move(pending);
-  }
-};
-
-void print_warnings(const std::vector<std::string>& warnings) {
-  const size_t max = 12;
-  for (size_t i = 0; i < warnings.size() && i < max; i++) core_log("  warning: %s\n", warnings[i].c_str());
-  if (warnings.size() > max) core_log("  ... and %u more\n", (unsigned)(warnings.size() - max));
-}
-
-// Reloads the active profile whenever its file changes (save in any editor).
-void watch_profile(std::filesystem::path file, ProfileSlot* slot) {
-  namespace fs = std::filesystem;
-  std::error_code ec;
-  fs::file_time_type seen = fs::last_write_time(file, ec);
-  while (g_running.load()) {
-    Sleep(250);
-    const fs::file_time_type now = fs::last_write_time(file, ec);
-    if (ec || now == seen) continue;
-    Sleep(100);  // let the editor finish writing
-    seen = fs::last_write_time(file, ec);
-    ProfileDoc doc;
-    std::vector<std::string> warnings;
-    std::string err;
-    if (load_profile_file(file, doc, warnings, err)) {
-      slot->put(doc.p);
-      core_log("Profile '%s' reloaded.\n", doc.name.c_str());
-      print_warnings(warnings);
-    } else {
-      core_log("Profile NOT reloaded, still using the previous version:\n  %s\n", err.c_str());
-    }
-  }
-}
-
-// -----------------------------------------------------------------------------
-//  1 kHz translation thread
-// -----------------------------------------------------------------------------
-void worker(InputState* state, VirtualPad* pad, const AppSettings* settings,
-            const cfg::Profile* initial, ProfileSlot* slot) {
-  SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST);
-  timeBeginPeriod(1);
-
-  HANDLE timer = CreateWaitableTimerExW(nullptr, nullptr, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION,
-                                        TIMER_ALL_ACCESS);
-  if (!timer) timer = CreateWaitableTimerW(nullptr, FALSE, nullptr);  // pre Windows 10 1803
-
-  LARGE_INTEGER freq, last, now;
-  QueryPerformanceFrequency(&freq);
-  QueryPerformanceCounter(&last);
-  const LONGLONG period_100ns = 10000000LL / settings->tick_hz;
-
-  auto mapper = std::make_unique<InputMapper>(*initial);  // ~3 KB, keep it off the stack
-  InputSnapshot snap{};
-  XInputReport sent{};
-  bool have_sent = false;
-  unsigned seen_toggles = capture::toggle_count();
-  bool seen_fallback = false;
-  double next_status_ms = 0;
-
-  while (g_running.load()) {
-    LARGE_INTEGER due;
-    due.QuadPart = -period_100ns;  // relative
-    SetWaitableTimer(timer, &due, 0, nullptr, nullptr, FALSE);
-    WaitForSingleObject(timer, 5);
-
-    QueryPerformanceCounter(&now);
-    float dt = (float)(now.QuadPart - last.QuadPart) / (float)freq.QuadPart;
-    if (dt > 0.02f) dt = 0.02f;  // after a stall, do not fake a huge velocity
-    last = now;
-    const double now_ms = (double)now.QuadPart * 1000.0 / (double)freq.QuadPart;
-
-    if (auto p = slot->take()) mapper->set_profile(*p);
-
-    state->take(snap);
-
-    // Capture toggled: start from a clean slate either way.
-    const unsigned toggles = capture::toggle_count();
-    if (toggles != seen_toggles) {
-      seen_toggles = toggles;
-      mapper->release_all();
-      core_log("Capture %s\n", capture::capturing()
-                                   ? "ON: keyboard and mouse now drive the controller"
-                                   : "OFF: keyboard and mouse are back to normal");
-    }
-    const bool fb = capture::using_motion_fallback();
-    if (fb != seen_fallback) {
-      seen_fallback = fb;
-      core_log("Mouse motion source: %s\n", fb ? "hook fallback (Raw Input blocked)" : "Raw Input");
-    }
-
-    XInputReport r;  // neutral
-    if (capture::capturing()) r = mapper->update(snap, dt, (uint32_t)now_ms);
-
-    if (!have_sent || r != sent) {
-      if (pad->update(r)) {
-        sent = r;
-        have_sent = true;
-      }
-    }
-
-    if (settings->show_status_line && now_ms >= next_status_ms) {
-      next_status_ms = now_ms + 100;
-      print_status(sent, mapper->sensitivity(), mapper->mouse_aim_enabled(), pad->player_index(),
-                   mapper->active_layer());
-    }
-  }
-
-  pad->update(XInputReport{});  // leave the pad at neutral
-  if (timer) CloseHandle(timer);
-  timeEndPeriod(1);
-}
-
-// Keys bound to a target in the base layer, e.g. "F8" or "PageUp / Numpad9".
-std::string keys_for(const cfg::Profile& p, cfg::Target t) {
-  std::string s;
-  for (uint8_t i = 0; i < p.binding_count; i++) {
-    const cfg::Binding& b = p.bindings[i];
-    if (b.layer != 1 || b.target_count != 1 || b.targets[0] != t) continue;
-    if (!s.empty()) s += " / ";
-    s += names::input_name(b.input);
-  }
-  return s.empty() ? "(not bound)" : s;
-}
-
-// First start: settings.json, profiles/Default.json and names.txt.
-void prepare_files(AppSettings& settings) {
-  namespace fs = std::filesystem;
-  std::error_code ec;
-  fs::create_directories(paths::profiles_dir(), ec);
-  std::string err;
-
-  if (fs::exists(paths::settings_file(), ec)) {
-    std::vector<std::string> warnings;
-    if (!load_settings(settings, warnings, err))
-      printf("settings.json could not be read, using defaults:\n  %s\n", err.c_str());
-    print_warnings(warnings);
-  } else if (!save_settings(settings, err)) {
-    printf("Could not create settings.json: %s\n", err.c_str());
-  }
-
-  if (paths::list_profiles().empty()) {
-    if (!save_profile_file(paths::profile_file("Default"), default_profile_doc(), err))
-      printf("Could not create the Default profile: %s\n", err.c_str());
-  }
-  write_text_file(paths::profiles_dir() / L"names.txt", names_reference(), err);
+std::string utf8(const wchar_t* w) {
+  const int n = WideCharToMultiByte(CP_UTF8, 0, w, -1, nullptr, 0, nullptr, nullptr);
+  std::string s(n > 0 ? (size_t)n - 1 : 0, '\0');
+  if (n > 1) WideCharToMultiByte(CP_UTF8, 0, w, -1, s.data(), n, nullptr, nullptr);
+  return s;
 }
 
 }  // namespace
 
 // -----------------------------------------------------------------------------
-//  kbm2pad.exe [--profile NAME]
-// -----------------------------------------------------------------------------
-int main(int argc, char** argv) {
-  g_main_thread_id = GetCurrentThreadId();
-  SetConsoleTitleW(L"kbm2pad");
-  SetConsoleOutputCP(CP_UTF8);
-
-  AppSettings settings;
-  prepare_files(settings);
-  for (int i = 1; i + 1 < argc; i++)
-    if (strcmp(argv[i], "--profile") == 0) settings.active_profile = argv[i + 1];
-
-  // ---- Profile ----
-  ProfileDoc doc = default_profile_doc();
-  std::filesystem::path profile_path = paths::profile_file(settings.active_profile);
-  {
-    std::error_code ec;
-    if (!std::filesystem::exists(profile_path, ec)) {
-      printf("Profile '%s' not found in %s\n", settings.active_profile.c_str(),
-             paths::profiles_dir().u8string().c_str());
-      const auto all = paths::list_profiles();
-      settings.active_profile = all.empty() ? "Default" : all.front();
-      profile_path = paths::profile_file(settings.active_profile);
-      printf("Using '%s' instead.\n", settings.active_profile.c_str());
+int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int show) {
+  // One kbm2pad at a time: a second one would add a second virtual controller.
+  HANDLE single = CreateMutexW(nullptr, TRUE, L"Local\\kbm2pad_single_instance");
+  if (GetLastError() == ERROR_ALREADY_EXISTS) {
+    if (HWND other = FindWindowW(WINDOW_CLASS, nullptr)) {
+      ShowWindow(other, SW_RESTORE);
+      SetForegroundWindow(other);
     }
-    std::vector<std::string> warnings;
-    std::string err;
-    if (load_profile_file(profile_path, doc, warnings, err)) {
-      print_warnings(warnings);
-    } else {
-      printf("Profile '%s' could not be loaded, using the built-in mapping until it is fixed:\n  %s\n",
-             settings.active_profile.c_str(), err.c_str());
-      doc = default_profile_doc();
-    }
+    return 0;
   }
-  capture::configure(settings.capture_toggle_key, settings.block_input);
 
-  const char* toggle = names::key_name(settings.capture_toggle_key);
-  printf("kbm2pad: keyboard + mouse -> Xbox 360 controller\n");
-  printf("  Profile    %s\n", profile_path.u8string().c_str());
-  printf("             edit and save it: changes apply at once\n");
-  printf("  %-10s toggle capture on/off\n", toggle ? toggle : "?");
-  printf("  %-10s mouse aim on/off\n", keys_for(doc.p, cfg::Target::ToggleMouseAim).c_str());
-  printf("  %s / %s  sensitivity +/-, %s resets\n",
-         keys_for(doc.p, cfg::Target::SensUp).c_str(), keys_for(doc.p, cfg::Target::SensDown).c_str(),
-         keys_for(doc.p, cfg::Target::SensReset).c_str());
-  printf("  Ctrl+C     quit (or close this window)\n\n");
+  std::string profile_override;
+  bool minimized = false;
+  int argc = 0;
+  if (LPWSTR* argv = CommandLineToArgvW(GetCommandLineW(), &argc)) {
+    for (int i = 1; i < argc; i++) {
+      if (wcscmp(argv[i], L"--profile") == 0 && i + 1 < argc) profile_override = utf8(argv[++i]);
+      else if (wcscmp(argv[i], L"--minimized") == 0) minimized = true;
+    }
+    LocalFree(argv);
+  }
 
-  VirtualPad pad;
+  ImGui_ImplWin32_EnableDpiAwareness();
+
+  gui::App app;
+  app.init(profile_override);
+
   std::string err;
-  if (!pad.connect(err)) {
-    printf("ERROR: %s\n\nPress Enter to exit.", err.c_str());
-    getchar();
+  if (!engine::start(app.settings, app.doc.p, err)) {
+    MessageBoxW(nullptr, L"kbm2pad could not install its keyboard and mouse hooks.\n\n"
+                L"Another program may be blocking them. Try running kbm2pad as administrator.",
+                L"kbm2pad", MB_ICONERROR);
     return 1;
   }
-  printf("Virtual Xbox 360 controller connected.\n");
 
-  InputState state;
-  if (!capture::start(&state)) {
-    printf("ERROR: could not install keyboard/mouse hooks.\n\nPress Enter to exit.");
-    getchar();
+  // ---- Window ----
+  WNDCLASSEXW wc{};
+  wc.cbSize = sizeof(wc);
+  wc.style = CS_CLASSDC;
+  wc.lpfnWndProc = wnd_proc;
+  wc.hInstance = inst;
+  wc.hIcon = LoadIconW(inst, MAKEINTRESOURCEW(1));
+  wc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
+  wc.lpszClassName = WINDOW_CLASS;
+  RegisterClassExW(&wc);
+
+  POINT origin{0, 0};
+  const HMONITOR mon = MonitorFromPoint(origin, MONITOR_DEFAULTTOPRIMARY);
+  g_dpi_scale = ImGui_ImplWin32_GetDpiScaleForMonitor(mon);
+  MONITORINFO mi{sizeof(mi)};
+  GetMonitorInfoW(mon, &mi);
+  const int work_w = mi.rcWork.right - mi.rcWork.left, work_h = mi.rcWork.bottom - mi.rcWork.top;
+  int w = (int)(app.settings.window_w * g_dpi_scale), h = (int)(app.settings.window_h * g_dpi_scale);
+  if (w > work_w) w = work_w;
+  if (h > work_h) h = work_h;
+  HWND hwnd = CreateWindowExW(0, WINDOW_CLASS, L"kbm2pad", WS_OVERLAPPEDWINDOW,
+                              mi.rcWork.left + (work_w - w) / 2, mi.rcWork.top + (work_h - h) / 2, w, h,
+                              nullptr, nullptr, inst, nullptr);
+  app.hwnd = hwnd;
+  g_dpi_scale = ImGui_ImplWin32_GetDpiScaleForHwnd(hwnd);
+
+  // Dark title bar (Windows 10 2004+ / 11)
+  const BOOL dark = TRUE;
+  if (FAILED(DwmSetWindowAttribute(hwnd, 20 /*DWMWA_USE_IMMERSIVE_DARK_MODE*/, &dark, sizeof(dark))))
+    DwmSetWindowAttribute(hwnd, 19, &dark, sizeof(dark));
+
+  if (!create_device(hwnd)) {
+    cleanup_device();
+    engine::stop();
+    MessageBoxW(nullptr, L"Direct3D 11 is not available on this PC.", L"kbm2pad", MB_ICONERROR);
     return 1;
   }
-  SetConsoleCtrlHandler(console_ctrl_handler, TRUE);
+  ShowWindow(hwnd, minimized ? SW_SHOWMINNOACTIVE : show);
+  UpdateWindow(hwnd);
 
-  capture::set_capturing(settings.start_capturing);
-  printf("Capture is %s. Switch to your game and press %s.\n\n",
-         settings.start_capturing ? "ON" : "OFF", toggle ? toggle : "the capture key");
+  // ---- Dear ImGui ----
+  IMGUI_CHECKVERSION();
+  ImGui::CreateContext();
+  ImGuiIO& io = ImGui::GetIO();
+  io.IniFilename = nullptr;  // layout is fixed, nothing to remember
+  io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;
+  ImGui_ImplWin32_Init(hwnd);
+  ImGui_ImplDX11_Init(g_device, g_context);
+  ui::setup(g_dpi_scale);
 
-  ProfileSlot slot;
-  std::thread translate(worker, &state, &pad, &settings, &doc.p, &slot);
-  std::thread watcher(watch_profile, profile_path, &slot);
+  const float clear[4] = {0x17 / 255.0f, 0x19 / 255.0f, 0x1c / 255.0f, 1.0f};
+  bool done = false;
+  while (!done) {
+    MSG msg;
+    while (PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE)) {
+      TranslateMessage(&msg);
+      DispatchMessageW(&msg);
+      if (msg.message == WM_QUIT) done = true;
+    }
+    if (done) break;
 
-  // Low-level hooks and Raw Input are delivered through this loop. It must
-  // keep running promptly: Windows drops hooks that stall for ~1 second.
-  MSG msg;
-  while (GetMessageW(&msg, nullptr, 0, 0) > 0) {
-    TranslateMessage(&msg);
-    DispatchMessageW(&msg);
+    // Stay light while a game has the focus: the window only needs to look alive.
+    if (IsIconic(hwnd)) {
+      Sleep(50);
+      continue;
+    }
+    if (GetForegroundWindow() != hwnd) Sleep(app.live.capturing ? 60 : 25);
+    if (g_occluded && g_swapchain->Present(0, DXGI_PRESENT_TEST) == DXGI_STATUS_OCCLUDED) {
+      Sleep(20);
+      continue;
+    }
+    g_occluded = false;
+
+    if (g_resize_w && g_resize_h) {
+      cleanup_rtv();
+      g_swapchain->ResizeBuffers(0, g_resize_w, g_resize_h, DXGI_FORMAT_UNKNOWN, 0);
+      g_resize_w = g_resize_h = 0;
+      create_rtv();
+    }
+    if (g_dpi_changed) {
+      g_dpi_changed = false;
+      ui::setup(g_dpi_scale);
+      ImGui_ImplDX11_InvalidateDeviceObjects();
+    }
+
+    ImGui_ImplDX11_NewFrame();
+    ImGui_ImplWin32_NewFrame();
+    ImGui::NewFrame();
+    app.frame();
+    ImGui::Render();
+    g_context->OMSetRenderTargets(1, &g_rtv, nullptr);
+    g_context->ClearRenderTargetView(g_rtv, clear);
+    ImGui_ImplDX11_RenderDrawData(ImGui::GetDrawData());
+    const HRESULT hr = g_swapchain->Present(1, 0);
+    g_occluded = (hr == DXGI_STATUS_OCCLUDED);
   }
 
-  g_running.store(false);
-  translate.join();
-  watcher.join();
-  capture::stop();
-  pad.disconnect();
-  printf("\nBye.\n");
+  // Remember the window size (unscaled)
+  WINDOWPLACEMENT wpl{sizeof(wpl)};
+  if (GetWindowPlacement(hwnd, &wpl)) {
+    const RECT& r = wpl.rcNormalPosition;
+    app.settings.window_w = (int)((r.right - r.left) / g_dpi_scale);
+    app.settings.window_h = (int)((r.bottom - r.top) / g_dpi_scale);
+  }
+  app.shutdown();
+  engine::stop();
+
+  ImGui_ImplDX11_Shutdown();
+  ImGui_ImplWin32_Shutdown();
+  ImGui::DestroyContext();
+  cleanup_device();
+  DestroyWindow(hwnd);
+  UnregisterClassW(WINDOW_CLASS, inst);
+  if (single) CloseHandle(single);
   return 0;
 }
