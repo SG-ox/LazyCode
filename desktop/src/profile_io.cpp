@@ -202,7 +202,7 @@ bool profile_from_json(const std::string& text, ProfileDoc& out,
     r.unknown_keys(*rs, "right_stick",
                    {"sensitivity", "full_scale_cps", "y_ratio", "invert_y", "anti_deadzone",
                     "deadzone_shape", "max_deflection", "curve", "average_ms", "smoothing_ms",
-                    "stop_timeout_ms", "stop_timeout_reports", "stop_decay_ms",
+                    "stop_timeout_ms", "stop_timeout_reports", "stop_decay_ms", "slow_hold_ms",
                     "zero_snap_moving", "zero_snap_stopping", "key_deflection",
                     "sensitivity_step", "sensitivity_min", "sensitivity_max"});
     const std::string s = "right_stick";
@@ -223,6 +223,7 @@ bool profile_from_json(const std::string& text, ProfileDoc& out,
     r.number(*rs, s, "stop_timeout_ms", t.stop_timeout_ms, 0.0, 200.0);
     r.number(*rs, s, "stop_timeout_reports", t.stop_timeout_reports, 1.0, 20.0);
     r.number(*rs, s, "stop_decay_ms", t.stop_decay_ms, 0.0, 200.0);
+    r.number(*rs, s, "slow_hold_ms", t.slow_hold_ms, 0.0, 200.0);
     r.number(*rs, s, "zero_snap_moving", t.zero_snap_moving, 0.0, 0.5);
     r.number(*rs, s, "zero_snap_stopping", t.zero_snap_stopping, 0.0, 0.5);
     r.number(*rs, s, "key_deflection", p.rs_key_deflection, 0.0, 1.0);
@@ -343,6 +344,7 @@ std::string profile_to_json(const ProfileDoc& d) {
   rs["stop_timeout_ms"] = tidy(t.stop_timeout_ms);
   rs["stop_timeout_reports"] = tidy(t.stop_timeout_reports);
   rs["stop_decay_ms"] = tidy(t.stop_decay_ms);
+  rs["slow_hold_ms"] = tidy(t.slow_hold_ms);
   rs["zero_snap_moving"] = tidy(t.zero_snap_moving);
   rs["zero_snap_stopping"] = tidy(t.zero_snap_stopping);
   rs["key_deflection"] = tidy(p.rs_key_deflection);

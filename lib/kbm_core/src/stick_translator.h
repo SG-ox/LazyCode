@@ -48,6 +48,7 @@ class StickTranslator {
   struct Motion { float gap_s; int32_t dx, dy; };  // gap_s: time since the previous motion tick
   Motion hist_[HISTORY];
   int hist_n_ = 0, hist_head_ = 0;
+  float hold_gap_s_ = 0.0f;                // recent spacing of reports in this movement
   float interval_s_ = 0.008f;              // learned mouse report interval (starts at 125 Hz)
   bool  stopped_ = true;
   int16_t out_x_ = 0, out_y_ = 0;

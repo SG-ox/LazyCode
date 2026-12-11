@@ -37,6 +37,7 @@ void StickTranslator::reset() {
   since_motion_s_ = 1.0f;  // long ago: the next report starts fresh
   stopped_ = true;
   hist_n_ = 0;
+  hold_gap_s_ = 0.0f;
   out_x_ = out_y_ = 0;
 }
 
@@ -110,6 +111,17 @@ void StickTranslator::update(int32_t dx, int32_t dy, float dt_s) {
     }
     held_vx_ = sx / span;
     held_vy_ = sy / span;
+
+    // Typical time between reports in this movement (see step 2). A fresh
+    // movement starts at half the hold, so a single count still gives a short,
+    // steady nudge that a 60 fps game is sure to see.
+    const float max_hold = t_.slow_hold_ms * 0.001f;
+    if (stopped_ && !short_pause) {
+      hold_gap_s_ = max_hold * 0.5f;
+    } else {
+      const float g = gap < max_hold ? gap : max_hold;
+      hold_gap_s_ += (g - hold_gap_s_) * 0.4f;
+    }
     since_motion_s_ = 0.0f;
     stopped_ = false;
   } else if (!stopped_) {
@@ -117,9 +129,16 @@ void StickTranslator::update(int32_t dx, int32_t dy, float dt_s) {
     // 2. Stop detection. No report for several poll intervals (and at least
     //    stop_timeout_ms) means the hand has stopped: drop the held velocity.
     // -------------------------------------------------------------------------
+    //    Slow movement (micro adjustments) only sends a report every 10 to
+    //    40 ms, so a few ms of silence is no stop: wait about twice the
+    //    recent spacing, up to slow_hold_ms, before centring the stick.
+    //    Otherwise the stick would flick back to centre between counts.
     float timeout = t_.stop_timeout_reports * interval_s_;
     const float min_timeout = t_.stop_timeout_ms * 0.001f;
     if (timeout < min_timeout) timeout = min_timeout;
+    float slow = 3.0f * hold_gap_s_;
+    if (slow > t_.slow_hold_ms * 0.001f) slow = t_.slow_hold_ms * 0.001f;
+    if (timeout < slow) timeout = slow;
     if (since_motion_s_ >= timeout) {
       held_vx_ = held_vy_ = 0.0f;
       stopped_ = true;

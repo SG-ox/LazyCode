@@ -160,6 +160,7 @@ The sections below describe the file format.
 | | `average_ms` | Mouse speed is measured over this much recent movement (default 8). The main cure for a shaky camera: raise it if the camera shakes, lower it if aim feels late |
 | | `smoothing_ms` | Extra softening after the averaging (default 2). Lower it if aim feels laggy |
 | | `stop_timeout_ms`, `stop_timeout_reports`, `stop_decay_ms` | How quickly the camera stops when the mouse stops |
+| | `slow_hold_ms` | Very small movements send a report only every 10 to 40 ms; the stick waits up to this long (default 40) for the next one instead of snapping back to centre. Raise it if micro adjustments jitter |
 | | `zero_snap_moving`, `zero_snap_stopping` | Below this, the stick is exactly centred (no drift) |
 | | `key_deflection` | How far `RsUp` / `RsDown` / `RsLeft` / `RsRight` keys push the stick |
 | | `sensitivity_step`, `_min`, `_max` | Step and limits of the sensitivity hotkeys |

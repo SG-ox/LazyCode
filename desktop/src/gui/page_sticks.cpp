@@ -241,6 +241,10 @@ void page_sticks(App& app) {
                            &t.stop_timeout_ms, 0.0f, 50.0f, "%.1f ms");
       ch |= ui::slider_row("Stop after reports", "...or this many missed mouse reports, for slow 125 Hz mice.",
                            &t.stop_timeout_reports, 1.0f, 10.0f, "%.1f");
+      ch |= ui::slider_row("Slow-move hold", "Very small mouse movements send a report only every 10 to 40 ms. "
+                           "The stick waits up to this long for the next one instead of snapping back to the "
+                           "centre in between. Raise it if tiny aim adjustments jitter; 0 turns it off.",
+                           &t.slow_hold_ms, 0.0f, 100.0f, "%.0f ms");
       ch |= ui::slider_row("Stop fade", "How quickly the stick returns to the centre once stopped.", &t.stop_decay_ms,
                            0.0f, 50.0f, "%.1f ms");
       ch |= ui::slider_row("Centre snap (moving)", "Below this speed the stick is exactly centred.", &t.zero_snap_moving,

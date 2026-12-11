@@ -146,6 +146,10 @@ struct StickTuning {
   float stop_timeout_ms = 4.0f;
   float stop_timeout_reports = 2.5f;
   float stop_decay_ms = 3.0f;
+  // Slow movement sends reports far apart. Up to this long (ms) the stick
+  // waits for the next one instead of centring, so micro adjustments do not
+  // flick back to centre between counts. 0 = off.
+  float slow_hold_ms = 40.0f;
 
   // Normalised speed below which the output is forced to exactly 0. The
   // larger value applies while stopping, guaranteeing zero drift at rest.
