@@ -129,7 +129,7 @@ void binding_row(App& app, cfg::Target target, uint8_t layer, const char* label,
   snprintf(id, sizeof(id), "bind:%d:%d", (int)target, (int)layer);
   if (!idx.empty()) {
     ImGui::SameLine();
-    if (ImGui::GetContentRegionAvail().x < ui::px(app.learning(id) ? 260 : 70)) {
+    if (ImGui::GetContentRegionAvail().x < ui::px(app.learning(id) ? 260.0f : 70.0f)) {
       ImGui::NewLine();
       ImGui::SetCursorPosX(x0 + ui::px(label_width));
     }

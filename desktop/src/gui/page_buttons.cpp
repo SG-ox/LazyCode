@@ -103,7 +103,7 @@ bool callout(const char* id, const Slot& s, const std::string& text, ImVec2 pos,
   dl->AddRect(pos, br, highlight ? ui::col::accent : (*hovered ? ui::col::border_hi : ui::col::border), ui::px(10), 0,
               highlight ? ui::px(1.5f) : ui::px(1));
   const float pad = ui::px(12);
-  ImGui::PushFont(ui::fonts.small);
+  ImGui::PushFont(ui::fonts.caption);
   dl->AddText(ImVec2(pos.x + pad, pos.y + ui::px(7)), ui::col::muted, s.title);
   ImGui::PopFont();
   ImGui::PushFont(ui::fonts.semibold);

@@ -47,7 +47,7 @@ void help(const char* text) {
   const ImVec2 c(p.x + r + px(1), p.y + h * 0.5f);
   const bool hovered = ImGui::IsItemHovered();
   dl->AddCircle(c, r, hovered ? col::muted : col::faint, 0, px(1.2f));
-  ImGui::PushFont(fonts.small);
+  ImGui::PushFont(fonts.caption);
   const ImVec2 ts = ImGui::CalcTextSize("?");
   dl->AddText(ImVec2(c.x - ts.x * 0.5f, c.y - ts.y * 0.5f), hovered ? col::text : col::muted, "?");
   ImGui::PopFont();
@@ -82,7 +82,7 @@ void faint(const char* fmt, ...) {
 
 void section_label(const char* text) {
   ImGui::Dummy(ImVec2(0, px(2)));
-  ImGui::PushFont(fonts.small);
+  ImGui::PushFont(fonts.caption);
   ImGui::PushStyleColor(ImGuiCol_Text, v4(col::faint));
   ImGui::TextUnformatted(text);
   ImGui::PopStyleColor();

@@ -95,7 +95,7 @@ void curve_graph(const cfg::StickTuning& t, float live_out, ImVec2 size) {
     const float y = b.y - (b.y - a.y) * fminf(live_out, 1.0f);
     dl->AddCircleFilled(ImVec2(b.x - ui::px(6), y), ui::px(5), ui::col::text);
   }
-  ImGui::PushFont(ui::fonts.small);
+  ImGui::PushFont(ui::fonts.caption);
   dl->AddText(ImVec2(a.x, b.y + ui::px(3)), ui::col::faint, "mouse speed");
   const char* full = "full tilt speed";
   dl->AddText(ImVec2(fx - ImGui::CalcTextSize(full).x * 0.5f, b.y + ui::px(3)), ui::col::faint, full);

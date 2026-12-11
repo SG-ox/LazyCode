@@ -178,7 +178,8 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int show) {
   POINT origin{0, 0};
   const HMONITOR mon = MonitorFromPoint(origin, MONITOR_DEFAULTTOPRIMARY);
   g_dpi_scale = ImGui_ImplWin32_GetDpiScaleForMonitor(mon);
-  MONITORINFO mi{sizeof(mi)};
+  MONITORINFO mi{};
+  mi.cbSize = sizeof(mi);
   GetMonitorInfoW(mon, &mi);
   const int work_w = mi.rcWork.right - mi.rcWork.left, work_h = mi.rcWork.bottom - mi.rcWork.top;
   int w = (int)(app.settings.window_w * g_dpi_scale), h = (int)(app.settings.window_h * g_dpi_scale);
@@ -262,7 +263,8 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int show) {
   }
 
   // Remember the window size (unscaled)
-  WINDOWPLACEMENT wpl{sizeof(wpl)};
+  WINDOWPLACEMENT wpl{};
+  wpl.length = sizeof(wpl);
   if (GetWindowPlacement(hwnd, &wpl)) {
     const RECT& r = wpl.rcNormalPosition;
     app.settings.window_w = (int)((r.right - r.left) / g_dpi_scale);

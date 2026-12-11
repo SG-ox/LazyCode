@@ -298,7 +298,7 @@ void App::sidebar() {
   } else {
     ui::status_dot(ui::col::faint, "Not capturing");
   }
-  ImGui::PushFont(ui::fonts.small);
+  ImGui::PushFont(ui::fonts.caption);
   ImGui::PushStyleColor(ImGuiCol_Text, ui::v4(ui::col::faint));
   ImGui::Text(live.capturing ? "Press %s to stop" : "Press %s in your game", toggle ? toggle : "?");
   ImGui::PopStyleColor();

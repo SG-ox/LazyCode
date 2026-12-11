@@ -179,7 +179,7 @@ void page_paddles(App& app) {
     ImGui::PushFont(ui::fonts.semibold);
     const ImVec2 ts = ImGui::CalcTextSize(text);
     ImGui::PopFont();
-    ImGui::PushFont(ui::fonts.small);
+    ImGui::PushFont(ui::fonts.caption);
     const ImVec2 ks = ImGui::CalcTextSize(key.c_str());
     ImGui::PopFont();
     const float bw = fmaxf(ts.x, ks.x);
@@ -187,7 +187,7 @@ void page_paddles(App& app) {
     const ImU32 lc = (focus == i || hit == i) ? ui::col::accent : ui::col::border_hi;
     dl->AddLine(ImVec2(left ? tx + ui::px(6) : tx - ui::px(6), a.y), a, lc, ui::px(1.2f));
     dl->AddText(ui::fonts.semibold, ui::fonts.semibold->FontSize, ImVec2(bx, a.y - ts.y), ui::col::text, text);
-    dl->AddText(ui::fonts.small, ui::fonts.small->FontSize, ImVec2(bx, a.y + ui::px(1)), ui::col::muted, key.c_str());
+    dl->AddText(ui::fonts.caption, ui::fonts.caption->FontSize, ImVec2(bx, a.y + ui::px(1)), ui::col::muted, key.c_str());
   }
 
   ImGui::Dummy(ImVec2(0, ui::px(8)));

@@ -59,7 +59,7 @@ void setup(float s) {
   ImGuiIO& io = ImGui::GetIO();
   io.Fonts->Clear();
   fonts.body = load(L"segoeui.ttf", px(15.0f));  // first font = default
-  fonts.small = load(L"segoeui.ttf", px(13.0f));
+  fonts.caption = load(L"segoeui.ttf", px(13.0f));
   fonts.semibold = load(L"seguisb.ttf", px(15.0f));
   fonts.heading = load(L"seguisb.ttf", px(17.0f));
   fonts.title = load(L"seguisb.ttf", px(22.0f));

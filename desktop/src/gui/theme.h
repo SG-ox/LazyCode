@@ -32,7 +32,7 @@ ImU32 with_alpha(ImU32 c, int alpha);
 
 struct Fonts {
   ImFont* body = nullptr;      // 15 px
-  ImFont* small = nullptr;     // 13 px
+  ImFont* caption = nullptr;   // 13 px (not "small": a Windows macro)
   ImFont* semibold = nullptr;  // 15 px semibold
   ImFont* heading = nullptr;   // 17 px semibold
   ImFont* title = nullptr;     // 22 px semibold

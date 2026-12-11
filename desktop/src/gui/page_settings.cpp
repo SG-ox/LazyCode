@@ -38,7 +38,7 @@ std::wstring widen(const std::string& s) {
 bool file_dialog(HWND owner, bool save, const std::string& default_name, fs::path& out) {
   wchar_t buf[MAX_PATH * 2] = L"";
   const std::wstring def = widen(default_name);
-  wcsncpy(buf, def.c_str(), MAX_PATH);
+  def.copy(buf, MAX_PATH);  // buf is zeroed, so it stays terminated
   OPENFILENAMEW ofn{};
   ofn.lStructSize = sizeof(ofn);
   ofn.hwndOwner = owner;
