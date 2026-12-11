@@ -214,7 +214,7 @@ XInputReport InputMapper::update(const InputSnapshot& in, float dt_s, uint32_t n
           s.pressed = false;
           s.changed_ms = now_ms;
           if (++s.step >= b.target_count) s.running = false;
-        } else if (!s.pressed && since >= p_.macro_gap_ms) {
+        } else if (!s.pressed && since >= (b.gap_ms ? b.gap_ms : p_.macro_gap_ms)) {
           s.pressed = true;
           s.changed_ms = now_ms;
         }

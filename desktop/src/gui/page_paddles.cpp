@@ -116,6 +116,15 @@ void paddle_card(App& app, int n, bool highlight) {
       b->mode = (cfg::MacroMode)mode;
       app.changed();
     }
+    if (b->mode == cfg::MacroMode::Sequence) {
+      int gap = b->gap_ms;
+      if (ui::slider_int_row("Gap", "Pause between the taps. Raise it for menus, which need time to open. "
+                             "0 = the default from Sticks & aim.", &gap, 0, 1000,
+                             gap ? "%d ms" : "default", lw)) {
+        b->gap_ms = (uint16_t)gap;
+        app.changed();
+      }
+    }
     int layer = b->layer - 1;
     if (ui::segmented_row("Layer", "Base: always. Layer 2 / 3: only while that layer's key is held.", &layer,
                           {"Base", "Layer 2", "Layer 3"}, lw)) {

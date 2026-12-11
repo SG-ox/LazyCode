@@ -88,6 +88,7 @@ struct Binding {
   MacroMode mode = MacroMode::Together;
   uint8_t   layer = 1;   // 1 = base layer, 2 / 3 = only while Layer2 / Layer3 is held
   uint8_t   paddle = 0;  // 0 = ordinary binding, 1..4 = back paddle P1..P4 (GUI grouping)
+  uint16_t  gap_ms = 0;  // Sequence only: pause between taps; 0 = the profile's macro_gap_ms
 
   bool add_target(Target t) {
     if (target_count >= MAX_TARGETS_PER_BINDING || t == Target::None) return false;

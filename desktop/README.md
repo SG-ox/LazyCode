@@ -116,6 +116,7 @@ The sections below describe the file format.
 * `input`: a key (`A`, `5`, `F12`, `LeftShift`, `Space`, `Numpad7`, ...), a mouse button (`MouseLeft`, `MouseRight`, `MouseMiddle`, `Mouse4`, `Mouse5`) or `WheelUp` / `WheelDown`. Keys are physical positions on a US keyboard, so WASD stays WASD on any layout.
 * `target` / `targets`: up to 4 of `A B X Y LB RB LT RT L3 R3 Start Back Guide DpadUp DpadDown DpadLeft DpadRight LsUp LsDown LsLeft LsRight RsUp RsDown RsLeft RsRight Walk ToggleMouseAim SensUp SensDown SensReset Layer2 Layer3`.
 * `mode`: `together` (default, hold them all) or `sequence` (tap them one after another; timing in `"macros"`).
+* `gap_ms`: for a sequence, the pause between taps for this binding only. Raise it for menus that need time to open, for example `{"input": "G", "targets": ["Back", "X", "Back"], "mode": "sequence", "gap_ms": 300}`.
 * `layer`: 2 or 3 makes the binding work only while a `Layer2` / `Layer3` key is held. Keys that have a binding in that layer lose their normal binding while it is held.
 * Several inputs can drive the same target.
 

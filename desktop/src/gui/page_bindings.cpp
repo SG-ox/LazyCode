@@ -126,6 +126,19 @@ void page_bindings(App& app) {
         b.mode = (cfg::MacroMode)mode;
         changed = true;
       }
+      if (b.mode == cfg::MacroMode::Sequence) {
+        // Per-binding pause between taps; 0 uses the profile's sequence gap.
+        int gap = b.gap_ms;
+        ImGui::SetNextItemWidth(-FLT_MIN);
+        if (ImGui::SliderInt("##gap", &gap, 0, 1000, gap ? "gap %d ms" : "gap: default",
+                             ImGuiSliderFlags_AlwaysClamp)) {
+          b.gap_ms = (uint16_t)gap;
+          changed = true;
+        }
+        if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal))
+          ImGui::SetTooltip("Pause between the taps of this sequence. Raise it for menus,\n"
+                            "which need time to open. Default: Sticks & aim > Sequence gap.");
+      }
 
       ImGui::TableSetColumnIndex(3);
       ImGui::Dummy(ImVec2(0, ui::px(1)));

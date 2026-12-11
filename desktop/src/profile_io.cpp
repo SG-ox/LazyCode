@@ -122,6 +122,7 @@ json binding_json(const cfg::Binding& b, bool with_input_first) {
   }
   if (b.mode != cfg::MacroMode::Together) j["mode"] = names::mode_id(b.mode);
   if (b.layer != 1) j["layer"] = b.layer;
+  if (b.mode == cfg::MacroMode::Sequence && b.gap_ms) j["gap_ms"] = b.gap_ms;
   return j;
 }
 
@@ -262,7 +263,7 @@ bool profile_from_json(const std::string& text, ProfileDoc& out,
 
   auto read_binding = [&](const json& e, const std::string& path, uint8_t paddle) {
     if (!e.is_object()) { r.warn(path, "should be an object { ... }"); return; }
-    r.unknown_keys(e, path, {"input", "target", "targets", "mode", "layer", "paddle", "name"});
+    r.unknown_keys(e, path, {"input", "target", "targets", "mode", "layer", "gap_ms", "paddle", "name"});
     if (paddle) {
       if (const json* n = r.field(e, "name"))
         if (n->is_string()) d.paddle_names[paddle - 1] = n->get<std::string>();
@@ -281,6 +282,7 @@ bool profile_from_json(const std::string& text, ProfileDoc& out,
     if (!r.targets(e, path, b)) return;  // already reported
     r.choice(e, path, "mode", b.mode, names::parse_mode, "together, sequence");
     r.number(e, path, "layer", b.layer, 1.0, 3.0);
+    r.number(e, path, "gap_ms", b.gap_ms, 0.0, 2000.0);
     b.paddle = paddle;
     if (p.binding_count >= cfg::MAX_BINDINGS) {
       r.warn(path, "too many bindings (max " + std::to_string(cfg::MAX_BINDINGS) + ")");
@@ -473,6 +475,7 @@ std::string names_reference() {
   s += "\nOTHER VALUES\n";
   s += "  behaviour      : normal, toggle, turbo\n";
   s += "  mode           : together (hold all targets), sequence (tap them in order)\n";
+  s += "  gap_ms         : sequence only, pause between taps for this binding (default: macros gap_ms)\n";
   s += "  layer          : 1 (base), 2, 3  (layers are active while Layer2 / Layer3 is held)\n";
   s += "  socd           : neutral, last_input_wins\n";
   s += "  deadzone_shape : radial, axial\n";
