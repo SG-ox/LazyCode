@@ -14,11 +14,11 @@
 #pragma once
 
 #include <stdint.h>
-#include "mapping_config.h"
+#include "profile.h"
 
 class StickTranslator {
  public:
-  explicit StickTranslator(const cfg::StickTuning& tuning = cfg::MOUSE_AIM);
+  explicit StickTranslator(const cfg::StickTuning& tuning = cfg::StickTuning{});
 
   // Feed the counts accumulated over the last `dt_s` seconds and get the new
   // stick position. Call at a fixed rate (1 kHz), including when dx = dy = 0,
@@ -29,6 +29,9 @@ class StickTranslator {
   int16_t y() const { return out_y_; }  // + = up (XInput convention)
 
   void  reset();
+  // New tuning, keeping the motion state (live edits while the mouse moves).
+  // The current runtime sensitivity is kept unless keep_sensitivity is false.
+  void  set_tuning(const cfg::StickTuning& t, bool keep_sensitivity = true);
   void  set_sensitivity(float s);
   float sensitivity() const { return t_.sensitivity; }
   const cfg::StickTuning& tuning() const { return t_; }

@@ -1,6 +1,6 @@
 # kbm2pad desktop (stage 1: software only)
 
-A Windows app that turns your keyboard and mouse into a **virtual Xbox 360 controller**. It needs no hardware. It runs the same translation code (`lib/kbm_core`) as the RP2040 firmware, so whatever mapping and aim settings you tune here carry over to the hardware bridge unchanged.
+A Windows app that turns your keyboard and mouse into a **virtual Xbox 360 controller**. It needs no hardware. It runs the same translation code (`lib/kbm_core`) as the RP2040 firmware, so the mapping and aim behave the same on the hardware bridge.
 
 ```
 keyboard ─┐   WinAPI hooks      lib/kbm_core       ViGEmBus driver
@@ -14,23 +14,28 @@ mouse ────┘   (input_capture)   (same as firmware)  (virtual_pad)
 |---|---|
 | Windows 10 or 11, 64-bit | |
 | **ViGEmBus driver** (lets programs create virtual controllers) | https://github.com/nefarius/ViGEmBus/releases: download `ViGEmBus_*_x64_x86_arm64.exe`, install, reboot if asked |
-| **Visual Studio 2022 Build Tools** (or Visual Studio Community), workload "Desktop development with C++" | https://visualstudio.microsoft.com/downloads/ |
-| **Git** (CMake uses it to download ViGEmClient) | https://git-scm.com/download/win |
-
-CMake ships with the Visual Studio C++ workload.
 
 ViGEmBus is no longer actively developed, but it still works on Windows 10 and 11 and is the standard driver for virtual Xbox controllers. It only needs to be installed once.
 
-## Build
+## Download
 
-Open **"x64 Native Tools Command Prompt for VS 2022"** in the repository folder:
+Every push to GitHub builds the app automatically:
+
+1. Open the repository on GitHub, then **Actions**, then the latest **Build** run with a green tick.
+2. Under **Artifacts**, download **kbm2pad-windows** and unzip it anywhere (for example `C:\Games\kbm2pad`).
+
+It is a single `kbm2pad.exe` with no DLLs and no installer.
+
+## Build it yourself (optional)
+
+You need **Visual Studio 2022 Build Tools** (workload "Desktop development with C++") and **Git**. Open **"x64 Native Tools Command Prompt for VS 2022"** in the repository folder:
 
 ```bat
 cmake -S desktop -B build-desktop -A x64
 cmake --build build-desktop --config Release
 ```
 
-The result is `build-desktop\Release\kbm2pad.exe`, a single file with no DLLs to copy.
+The result is `build-desktop\Release\kbm2pad.exe`.
 
 ## Use
 
@@ -40,9 +45,11 @@ The result is `build-desktop\Release\kbm2pad.exe`, a single file with no DLLs to
 3. Press **F12**. Capture turns **ON**: keyboard and mouse now drive the controller and are hidden from Windows and the game.
 4. Press **F12** again to get your normal keyboard and mouse back (for example, to alt-tab).
 
+Default keys (all of them can be changed in the profile):
+
 | Key | Action |
 |---|---|
-| F12 | Capture on/off (never sent to the game) |
+| F12 | Capture on/off (never sent to the game; set in `settings.json`) |
 | F8 | Mouse aim on/off |
 | Page Up / Page Down / End | Sensitivity +10 % / -10 % / reset |
 | Ctrl+C or close the window | Quit; the virtual controller is unplugged |
@@ -51,14 +58,99 @@ The bottom line of the console shows live stick values, triggers and pressed but
 
 **Safety:** Ctrl+Alt+Del always works, even while capturing. If anything goes wrong, open Task Manager and end `kbm2pad.exe`. Windows removes its hooks immediately.
 
-## Settings
+## Profiles
 
-| File | What |
-|---|---|
-| `lib/kbm_core/src/mapping_config.h` | Key and mouse mapping, WASD behaviour, mouse-aim tuning. **Shared with the firmware.** |
-| `desktop/src/app_config.h` | Capture key, start state, input blocking, tick rate, status line |
+On first start the app creates these files next to `kbm2pad.exe` (or in `%APPDATA%\kbm2pad` if that folder is read-only):
 
-Rebuild after editing (`cmake --build build-desktop --config Release`).
+```
+settings.json          capture key, start state, input blocking, active profile
+profiles\Default.json  the mapping and every tuning value
+profiles\names.txt     every key, mouse and controller name you can use
+```
+
+**Edit a profile with any text editor and save: the app reloads it at once**, even while you play. If the file has a mistake, the console tells you the line and keeps using the previous version. A typo in one setting only skips that setting, with a warning.
+
+To make another profile, copy `Default.json` to for example `Elden Ring.json` and set `"active_profile": "Elden Ring"` in `settings.json` (or start `kbm2pad.exe --profile "Elden Ring"`).
+
+### Bindings
+
+```jsonc
+"bindings": [
+  {"input": "W", "target": "LsUp"},                    // one key, one controller input
+  {"input": "Space", "target": "A"},
+  {"input": "MouseLeft", "target": "RT"},
+  {"input": "WheelUp", "target": "Y"},                 // one tap per wheel notch
+  {"input": "Q", "targets": ["LB", "RB"]},             // several buttons together
+  {"input": "T", "targets": ["X", "Y"], "mode": "sequence"},  // tap X, then Y
+  {"input": "CapsLock", "target": "Layer2"},           // hold for layer 2...
+  {"input": "W", "target": "DpadUp", "layer": 2}       // ...where W is D-pad up instead
+]
+```
+
+* `input`: a key (`A`, `5`, `F12`, `LeftShift`, `Space`, `Numpad7`, ...), a mouse button (`MouseLeft`, `MouseRight`, `MouseMiddle`, `Mouse4`, `Mouse5`) or `WheelUp` / `WheelDown`. Keys are physical positions on a US keyboard, so WASD stays WASD on any layout.
+* `target` / `targets`: up to 4 of `A B X Y LB RB LT RT L3 R3 Start Back Guide DpadUp DpadDown DpadLeft DpadRight LsUp LsDown LsLeft LsRight RsUp RsDown RsLeft RsRight Walk ToggleMouseAim SensUp SensDown SensReset Layer2 Layer3`.
+* `mode`: `together` (default, hold them all) or `sequence` (tap them one after another; timing in `"macros"`).
+* `layer`: 2 or 3 makes the binding work only while a `Layer2` / `Layer3` key is held. Keys that have a binding in that layer lose their normal binding while it is held.
+* Several inputs can drive the same target.
+
+### Back paddles
+
+`"paddles"` holds P1 to P4, the extra back buttons of an Elite-style controller. They work like bindings with a name:
+
+```json
+"paddles": [
+  {"paddle": 1, "name": "Jump", "input": "Mouse4", "target": "A"},
+  {"paddle": 2, "name": "Slide", "input": "Mouse5", "targets": ["B", "R3"]},
+  {"paddle": 3, "name": "Reload swap", "input": "E", "targets": ["X", "Y"], "mode": "sequence"},
+  {"paddle": 4, "name": "", "input": ""}
+]
+```
+
+### Toggle and Turbo
+
+```json
+"behaviour": {"LT": "toggle", "A": "turbo"},
+"turbo_hz": 15
+```
+
+`toggle`: press once to hold the button, press again to let go (handy for aiming or walking). `turbo`: the button repeats `turbo_hz` times per second while held.
+
+### Tuning values
+
+| Section | Setting | Meaning |
+|---|---|---|
+| `left_stick` | `socd` | Opposite keys held together: `neutral` (stick centres) or `last_input_wins` |
+| | `circular_diagonals` | `true`: W+D gives 71 % on each axis like a real stick. `false`: 100 % on both |
+| | `full_tilt` | How far a WASD press pushes the stick (0 to 1) |
+| | `walk_scale` | Multiplier while `Walk` is held |
+| `right_stick` | `sensitivity` | Overall mouse speed (Page Up/Down change it while playing) |
+| | `full_scale_cps` | Mouse speed (counts per second) that gives full stick. Lower = faster camera |
+| | `y_ratio`, `invert_y` | Vertical speed relative to horizontal, and inversion |
+| | `anti_deadzone` | Jump past the game's own stick deadzone. Set it to the game's deadzone (often 0.15 to 0.3) |
+| | `deadzone_shape` | `radial` (most games) or `axial` |
+| | `max_deflection` | Cap on how far the stick goes, to limit the max turn speed |
+| | `curve` | 1 = linear, above 1 = finer aim near centre, below 1 = snappier small moves |
+| | `smoothing_ms` | Raise if the camera jitters, lower if it feels laggy |
+| | `stop_timeout_ms`, `stop_timeout_reports`, `stop_decay_ms` | How quickly the camera stops when the mouse stops |
+| | `zero_snap_moving`, `zero_snap_stopping` | Below this, the stick is exactly centred (no drift) |
+| | `key_deflection` | How far `RsUp` / `RsDown` / `RsLeft` / `RsRight` keys push the stick |
+| | `sensitivity_step`, `_min`, `_max` | Step and limits of the sensitivity hotkeys |
+| `triggers` | `pressed_value` | Trigger value (1 to 255) when a key holds LT / RT. Lower it for half-pull |
+| `wheel` | `press_ms`, `release_ms`, `max_queued` | Length of each wheel tap, gap between taps, how many notches can queue |
+| `macros` | `press_ms`, `gap_ms` | Timing of `sequence` bindings |
+
+### settings.json
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `active_profile` | `"Default"` | Profile loaded at start |
+| `capture_toggle_key` | `"F12"` | Turns capture on/off |
+| `start_capturing` | `false` | Start with capture already on |
+| `block_input` | `true` | Hide keyboard and mouse from Windows while capturing. `false` is handy for testing |
+| `tick_hz` | `1000` | Translation rate |
+| `show_status_line` | `true` | Live line at the bottom of the console |
+
+Changes to `settings.json` apply the next time the app starts.
 
 ## How it works
 
@@ -86,4 +178,4 @@ Nothing in `lib/kbm_core` changes. The firmware (`src/`) replaces the two platfo
 | `virtual_pad.cpp` (ViGEm) | `xinput_device.cpp` (USB XInput device) |
 | `scancode_map.cpp` | not needed: USB keyboards already send HID codes |
 
-Copy your tuned `mapping_config.h` and flash. See the main `README.md` for the hardware build.
+The firmware currently uses the built-in profile (`lib/kbm_core/src/default_profile.cpp`). See the main `README.md` for the hardware build.

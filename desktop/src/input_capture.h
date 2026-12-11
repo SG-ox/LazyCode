@@ -29,6 +29,9 @@ namespace capture {
 bool start(InputState* state);
 void stop();
 
+// Runtime options (safe to call from any thread, at any time).
+void configure(uint8_t toggle_key, bool block_input);
+
 bool capturing();
 void set_capturing(bool on);
 

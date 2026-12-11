@@ -15,6 +15,8 @@
 #include <timeapi.h>
 
 #include <atomic>
+#include <filesystem>
+#include <memory>
 #include <mutex>
 #include <stdarg.h>
 #include <stdio.h>
@@ -22,11 +24,13 @@
 #include <string>
 #include <thread>
 
-#include "app_config.h"
+#include "app_settings.h"
 #include "core_log.h"
 #include "input_capture.h"
 #include "input_mapper.h"
 #include "input_state.h"
+#include "names.h"
+#include "profile_io.h"
 #include "virtual_pad.h"
 
 #ifndef CREATE_WAITABLE_TIMER_HIGH_RESOLUTION
@@ -71,20 +75,7 @@ BOOL WINAPI console_ctrl_handler(DWORD type) {
   }
 }
 
-const char* key_name(uint8_t usage) {
-  switch (usage) {
-    case key::F12: return "F12";
-    case key::F11: return "F11";
-    case key::F10: return "F10";
-    case key::F9: return "F9";
-    case key::SCROLL_LOCK: return "Scroll Lock";
-    case key::PAUSE: return "Pause";
-    case key::INSERT: return "Insert";
-    default: return "(see app_config.h)";
-  }
-}
-
-void print_status(const XInputReport& r, float sens, bool aim, int player) {
+void print_status(const XInputReport& r, float sens, bool aim, int player, uint8_t layer) {
   static const struct { uint16_t bit; const char* name; } kButtons[] = {
     {XBTN::A, "A"}, {XBTN::B, "B"}, {XBTN::X, "X"}, {XBTN::Y, "Y"},
     {XBTN::LB, "LB"}, {XBTN::RB, "RB"}, {XBTN::L3, "L3"}, {XBTN::R3, "R3"},
@@ -100,16 +91,66 @@ void print_status(const XInputReport& r, float sens, bool aim, int player) {
     }
   }
   std::lock_guard<std::mutex> lock(g_console);
-  printf("\r[%s] P%d LS %6d %6d  RS %6d %6d  LT %3u RT %3u  sens %.2f%s  %-28s",
+  char layer_txt[8] = "";
+  if (layer > 1) snprintf(layer_txt, sizeof(layer_txt), " L%u", layer);
+  printf("\r[%s] P%d LS %6d %6d  RS %6d %6d  LT %3u RT %3u  sens %.2f%s%s  %-28s",
          capture::capturing() ? "ON " : "off", player + 1, r.lx, r.ly, r.rx, r.ry, r.lt, r.rt,
-         (double)sens, aim ? "" : " (aim off)", btn);
+         (double)sens, aim ? "" : " (aim off)", layer_txt, btn);
   fflush(stdout);
+}
+
+// -----------------------------------------------------------------------------
+//  Profile hand-over: the watcher thread loads files, the worker applies them.
+// -----------------------------------------------------------------------------
+struct ProfileSlot {
+  std::mutex m;
+  std::unique_ptr<cfg::Profile> pending;
+
+  void put(const cfg::Profile& p) {
+    std::lock_guard<std::mutex> lock(m);
+    pending = std::make_unique<cfg::Profile>(p);
+  }
+  std::unique_ptr<cfg::Profile> take() {
+    std::lock_guard<std::mutex> lock(m);
+    return std::move(pending);
+  }
+};
+
+void print_warnings(const std::vector<std::string>& warnings) {
+  const size_t max = 12;
+  for (size_t i = 0; i < warnings.size() && i < max; i++) core_log("  warning: %s\n", warnings[i].c_str());
+  if (warnings.size() > max) core_log("  ... and %u more\n", (unsigned)(warnings.size() - max));
+}
+
+// Reloads the active profile whenever its file changes (save in any editor).
+void watch_profile(std::filesystem::path file, ProfileSlot* slot) {
+  namespace fs = std::filesystem;
+  std::error_code ec;
+  fs::file_time_type seen = fs::last_write_time(file, ec);
+  while (g_running.load()) {
+    Sleep(250);
+    const fs::file_time_type now = fs::last_write_time(file, ec);
+    if (ec || now == seen) continue;
+    Sleep(100);  // let the editor finish writing
+    seen = fs::last_write_time(file, ec);
+    ProfileDoc doc;
+    std::vector<std::string> warnings;
+    std::string err;
+    if (load_profile_file(file, doc, warnings, err)) {
+      slot->put(doc.p);
+      core_log("Profile '%s' reloaded.\n", doc.name.c_str());
+      print_warnings(warnings);
+    } else {
+      core_log("Profile NOT reloaded, still using the previous version:\n  %s\n", err.c_str());
+    }
+  }
 }
 
 // -----------------------------------------------------------------------------
 //  1 kHz translation thread
 // -----------------------------------------------------------------------------
-void worker(InputState* state, VirtualPad* pad) {
+void worker(InputState* state, VirtualPad* pad, const AppSettings* settings,
+            const cfg::Profile* initial, ProfileSlot* slot) {
   SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST);
   timeBeginPeriod(1);
 
@@ -120,9 +161,9 @@ void worker(InputState* state, VirtualPad* pad) {
   LARGE_INTEGER freq, last, now;
   QueryPerformanceFrequency(&freq);
   QueryPerformanceCounter(&last);
-  const LONGLONG period_100ns = 10000000LL / app::TICK_HZ;
+  const LONGLONG period_100ns = 10000000LL / settings->tick_hz;
 
-  InputMapper mapper;
+  auto mapper = std::make_unique<InputMapper>(*initial);  // ~3 KB, keep it off the stack
   InputSnapshot snap{};
   XInputReport sent{};
   bool have_sent = false;
@@ -142,13 +183,15 @@ void worker(InputState* state, VirtualPad* pad) {
     last = now;
     const double now_ms = (double)now.QuadPart * 1000.0 / (double)freq.QuadPart;
 
+    if (auto p = slot->take()) mapper->set_profile(*p);
+
     state->take(snap);
 
     // Capture toggled: start from a clean slate either way.
     const unsigned toggles = capture::toggle_count();
     if (toggles != seen_toggles) {
       seen_toggles = toggles;
-      mapper.release_all();
+      mapper->release_all();
       core_log("Capture %s\n", capture::capturing()
                                    ? "ON: keyboard and mouse now drive the controller"
                                    : "OFF: keyboard and mouse are back to normal");
@@ -160,7 +203,7 @@ void worker(InputState* state, VirtualPad* pad) {
     }
 
     XInputReport r;  // neutral
-    if (capture::capturing()) r = mapper.update(snap, dt, (uint32_t)now_ms);
+    if (capture::capturing()) r = mapper->update(snap, dt, (uint32_t)now_ms);
 
     if (!have_sent || r != sent) {
       if (pad->update(r)) {
@@ -169,9 +212,10 @@ void worker(InputState* state, VirtualPad* pad) {
       }
     }
 
-    if (app::SHOW_STATUS_LINE && now_ms >= next_status_ms) {
-      next_status_ms = now_ms + app::STATUS_INTERVAL_MS;
-      print_status(sent, mapper.sensitivity(), mapper.mouse_aim_enabled(), pad->player_index());
+    if (settings->show_status_line && now_ms >= next_status_ms) {
+      next_status_ms = now_ms + 100;
+      print_status(sent, mapper->sensitivity(), mapper->mouse_aim_enabled(), pad->player_index(),
+                   mapper->active_layer());
     }
   }
 
@@ -180,17 +224,90 @@ void worker(InputState* state, VirtualPad* pad) {
   timeEndPeriod(1);
 }
 
+// Keys bound to a target in the base layer, e.g. "F8" or "PageUp / Numpad9".
+std::string keys_for(const cfg::Profile& p, cfg::Target t) {
+  std::string s;
+  for (uint8_t i = 0; i < p.binding_count; i++) {
+    const cfg::Binding& b = p.bindings[i];
+    if (b.layer != 1 || b.target_count != 1 || b.targets[0] != t) continue;
+    if (!s.empty()) s += " / ";
+    s += names::input_name(b.input);
+  }
+  return s.empty() ? "(not bound)" : s;
+}
+
+// First start: settings.json, profiles/Default.json and names.txt.
+void prepare_files(AppSettings& settings) {
+  namespace fs = std::filesystem;
+  std::error_code ec;
+  fs::create_directories(paths::profiles_dir(), ec);
+  std::string err;
+
+  if (fs::exists(paths::settings_file(), ec)) {
+    std::vector<std::string> warnings;
+    if (!load_settings(settings, warnings, err))
+      printf("settings.json could not be read, using defaults:\n  %s\n", err.c_str());
+    print_warnings(warnings);
+  } else if (!save_settings(settings, err)) {
+    printf("Could not create settings.json: %s\n", err.c_str());
+  }
+
+  if (paths::list_profiles().empty()) {
+    if (!save_profile_file(paths::profile_file("Default"), default_profile_doc(), err))
+      printf("Could not create the Default profile: %s\n", err.c_str());
+  }
+  write_text_file(paths::profiles_dir() / L"names.txt", names_reference(), err);
+}
+
 }  // namespace
 
 // -----------------------------------------------------------------------------
-int main() {
+//  kbm2pad.exe [--profile NAME]
+// -----------------------------------------------------------------------------
+int main(int argc, char** argv) {
   g_main_thread_id = GetCurrentThreadId();
   SetConsoleTitleW(L"kbm2pad");
+  SetConsoleOutputCP(CP_UTF8);
 
+  AppSettings settings;
+  prepare_files(settings);
+  for (int i = 1; i + 1 < argc; i++)
+    if (strcmp(argv[i], "--profile") == 0) settings.active_profile = argv[i + 1];
+
+  // ---- Profile ----
+  ProfileDoc doc = default_profile_doc();
+  std::filesystem::path profile_path = paths::profile_file(settings.active_profile);
+  {
+    std::error_code ec;
+    if (!std::filesystem::exists(profile_path, ec)) {
+      printf("Profile '%s' not found in %s\n", settings.active_profile.c_str(),
+             paths::profiles_dir().u8string().c_str());
+      const auto all = paths::list_profiles();
+      settings.active_profile = all.empty() ? "Default" : all.front();
+      profile_path = paths::profile_file(settings.active_profile);
+      printf("Using '%s' instead.\n", settings.active_profile.c_str());
+    }
+    std::vector<std::string> warnings;
+    std::string err;
+    if (load_profile_file(profile_path, doc, warnings, err)) {
+      print_warnings(warnings);
+    } else {
+      printf("Profile '%s' could not be loaded, using the built-in mapping until it is fixed:\n  %s\n",
+             settings.active_profile.c_str(), err.c_str());
+      doc = default_profile_doc();
+    }
+  }
+  capture::configure(settings.capture_toggle_key, settings.block_input);
+
+  const char* toggle = names::key_name(settings.capture_toggle_key);
   printf("kbm2pad: keyboard + mouse -> Xbox 360 controller\n");
-  printf("  %s        toggle capture on/off\n", key_name(app::CAPTURE_TOGGLE_KEY));
-  printf("  F8         mouse aim on/off\n");
-  printf("  PgUp/PgDn  sensitivity +/- 10%%, End resets\n");
+  printf("  Profile    %s\n", profile_path.u8string().c_str());
+  printf("             edit and save it: changes apply at once\n");
+  printf("  %-10s toggle capture on/off\n", toggle ? toggle : "?");
+  printf("  %-10s mouse aim on/off\n", keys_for(doc.p, cfg::Target::ToggleMouseAim).c_str());
+  printf("  %s / %s  sensitivity +/-, %s resets\n",
+         keys_for(doc.p, cfg::Target::SensUp).c_str(), keys_for(doc.p, cfg::Target::SensDown).c_str(),
+         keys_for(doc.p, cfg::Target::SensReset).c_str());
   printf("  Ctrl+C     quit (or close this window)\n\n");
 
   VirtualPad pad;
@@ -210,11 +327,13 @@ int main() {
   }
   SetConsoleCtrlHandler(console_ctrl_handler, TRUE);
 
-  capture::set_capturing(app::START_CAPTURING);
+  capture::set_capturing(settings.start_capturing);
   printf("Capture is %s. Switch to your game and press %s.\n\n",
-         app::START_CAPTURING ? "ON" : "OFF", key_name(app::CAPTURE_TOGGLE_KEY));
+         settings.start_capturing ? "ON" : "OFF", toggle ? toggle : "the capture key");
 
-  std::thread translate(worker, &state, &pad);
+  ProfileSlot slot;
+  std::thread translate(worker, &state, &pad, &settings, &doc.p, &slot);
+  std::thread watcher(watch_profile, profile_path, &slot);
 
   // Low-level hooks and Raw Input are delivered through this loop. It must
   // keep running promptly: Windows drops hooks that stall for ~1 second.
@@ -226,6 +345,7 @@ int main() {
 
   g_running.store(false);
   translate.join();
+  watcher.join();
   capture::stop();
   pad.disconnect();
   printf("\nBye.\n");

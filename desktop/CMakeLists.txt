@@ -33,21 +33,35 @@ FetchContent_Declare(
 )
 FetchContent_MakeAvailable(ViGEmClient)
 
+# nlohmann/json: header-only JSON for profiles and settings.
+FetchContent_Declare(
+  nlohmann_json
+  URL      https://github.com/nlohmann/json/releases/download/v3.11.3/json.tar.xz
+  URL_HASH SHA256=d6c65aca6b1ed68e7a182f4757257b107ae403032760ed6ef121c9d55e81757d
+  DOWNLOAD_EXTRACT_TIMESTAMP TRUE
+)
+FetchContent_MakeAvailable(nlohmann_json)
+
 # Translation core shared with the RP2040 firmware.
 set(KBM_CORE_DIR ${CMAKE_CURRENT_SOURCE_DIR}/../lib/kbm_core/src)
 
 add_executable(kbm2pad
   src/main.cpp
+  src/app_settings.cpp
   src/input_capture.cpp
   src/input_state.cpp
+  src/names.cpp
+  src/profile_io.cpp
   src/scancode_map.cpp
   src/virtual_pad.cpp
+  ${KBM_CORE_DIR}/default_profile.cpp
   ${KBM_CORE_DIR}/input_mapper.cpp
   ${KBM_CORE_DIR}/stick_translator.cpp
 )
 target_include_directories(kbm2pad PRIVATE src ${KBM_CORE_DIR})
 target_compile_definitions(kbm2pad PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX UNICODE _UNICODE)
-target_link_libraries(kbm2pad PRIVATE ViGEmClient::ViGEmClient setupapi winmm)
+target_link_libraries(kbm2pad PRIVATE ViGEmClient::ViGEmClient nlohmann_json::nlohmann_json
+                                      setupapi winmm shell32 ole32)
 
 if(MSVC)
   target_compile_options(kbm2pad PRIVATE /W4 /permissive-)

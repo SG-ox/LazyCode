@@ -29,7 +29,7 @@ inline float remap(float m, float dz, float cap) {
 
 }  // namespace
 
-StickTranslator::StickTranslator(const cfg::StickTuning& tuning) : t_(tuning) {}
+StickTranslator::StickTranslator(const cfg::StickTuning& tuning) { set_tuning(tuning, false); }
 
 void StickTranslator::reset() {
   vx_ = vy_ = 0.0f;
@@ -39,8 +39,16 @@ void StickTranslator::reset() {
   out_x_ = out_y_ = 0;
 }
 
+void StickTranslator::set_tuning(const cfg::StickTuning& t, bool keep_sensitivity) {
+  const float s = t_.sensitivity;
+  t_ = t;
+  if (keep_sensitivity) t_.sensitivity = s;
+  set_sensitivity(t_.sensitivity);
+  if (t_.full_scale_cps < 1.0f) t_.full_scale_cps = 1.0f;
+}
+
 void StickTranslator::set_sensitivity(float s) {
-  t_.sensitivity = clampf(s, cfg::SENS_MIN, cfg::SENS_MAX);
+  t_.sensitivity = clampf(s, 0.01f, 100.0f);
 }
 
 void StickTranslator::update(int32_t dx, int32_t dy, float dt_s) {

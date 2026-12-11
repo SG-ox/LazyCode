@@ -12,13 +12,13 @@ The project is built in two stages that share one translation core:
 
 ```
 LazyCode/
-├── lib/kbm_core/src/      shared core: mapping_config.h, input_mapper, stick_translator, hid_usage.h
+├── lib/kbm_core/src/      shared core: profile.h, default_profile.cpp, input_mapper, stick_translator
 ├── desktop/               stage 1: Windows app (CMake)
 ├── src/                   stage 2: RP2040 firmware (PlatformIO)
 └── platformio.ini
 ```
 
-**Start with [`desktop/README.md`](desktop/README.md).** Tune the mapping and aim in `lib/kbm_core/src/mapping_config.h` on the PC, then build the firmware later with the same file.
+**Start with [`desktop/README.md`](desktop/README.md).** On the PC, the mapping and aim settings live in profile files that you edit while the app runs. The firmware uses the same engine with the built-in profile from `lib/kbm_core/src/default_profile.cpp`.
 
 ---
 
@@ -96,7 +96,7 @@ TinyUSB has no XInput class, so the firmware adds one (`src/xinput_device.cpp`):
 | Core 0 | 1 kHz translation tick, XInput device, NeoPixel | `main.cpp`, `xinput_device.*`, `status_led.*`, plus `lib/kbm_core` (`input_mapper.*`, `stick_translator.*`) |
 | Shared | Cross-core hand-off | `shared_input.*` |
 | Config | Pins, USB identity, LED | `src/config.h` |
-| Config | Mapping tables and aim tuning (shared with the desktop app) | `lib/kbm_core/src/mapping_config.h` |
+| Config | Mapping and aim tuning: types in `profile.h`, built-in values in `default_profile.cpp` (shared with the desktop app) | `lib/kbm_core/src/` |
 
 **Thread-safe hand-off (`shared_input`).** Key bitmap, mouse buttons and device counts are level state, so Core 1 just overwrites them. Mouse motion and wheel are **accumulated** by Core 1 and drained by Core 0 in `take()`. A double buffer would drop counts if Core 1 wrote twice between reads, so accumulators are the correct choice for relative devices. A single hardware spin lock (`critical_section_t`) guards both. Each critical section is a few word copies and takes well under 1 µs.
 
@@ -130,9 +130,9 @@ TinyUSB has no XInput class, so the firmware adds one (`src/xinput_device.cpp`):
 | F8 | Toggle mouse aim on/off (LED turns purple) |
 | Page Up / Page Down / End | Sensitivity +10 % / -10 % / reset |
 
-Edit `KEY_MAP`, `MOUSE_MAP` and the `WHEEL_*` settings in `lib/kbm_core/src/mapping_config.h` (shared with the desktop app). Several keys can drive the same target.
+For the firmware, edit the `KEYS` and `MOUSE` tables in `lib/kbm_core/src/default_profile.cpp`. Several keys can drive the same target. On the PC, the same mapping is the `Default` profile, which you can edit without rebuilding (see `desktop/README.md`).
 
-## Mouse-to-stick tuning (`cfg::MOUSE_AIM`)
+## Mouse-to-stick tuning (`cfg::StickTuning`, `right_stick` in a profile)
 
 The pipeline in `lib/kbm_core/src/stick_translator.cpp`:
 
@@ -141,7 +141,7 @@ The pipeline in `lib/kbm_core/src/stick_translator.cpp`:
 3. **Smoothing.** A first-order low-pass (`smoothing_ms`), or `stop_decay_ms` while stopping.
 4. **Normalise.** `speed x sensitivity / full_scale_cps`, with `y_ratio` and `invert_y`.
 5. **Zero snap.** Below `zero_snap_*` the output is exactly 0, so the camera never drifts.
-6. **Curve, anti-deadzone, cap.** `out = anti_deadzone + (max_deflection - anti_deadzone) x min(mag, 1) ^ curve_exponent`. This is applied radially (direction preserved) or per axis (`DeadzoneShape::Axial`).
+6. **Curve, anti-deadzone, cap.** `out = anti_deadzone + (max_deflection - anti_deadzone) x min(mag, 1) ^ curve_exponent`. This is applied radially (direction preserved) or per axis (`deadzone_shape: axial`).
 
 Measured on the host with the real translator code (default settings, 2000 counts/s):
 
@@ -157,7 +157,7 @@ Tuning order:
 1. Set `anti_deadzone` to the game's stick deadzone. Raise it until tiny mouse movements turn the camera, and stop before the camera creeps.
 2. Set `max_deflection` below 1.0 if full stick turns faster than you want.
 3. Adjust `full_scale_cps` (or Page Up/Down at runtime) for overall speed.
-4. Use `curve_exponent` > 1 for finer aim near center, or < 1 for snappier small movements.
+4. Use `curve` (`curve_exponent`) > 1 for finer aim near center, or < 1 for snappier small movements.
 5. Raise `smoothing_ms` if the camera looks jittery, lower it if it feels laggy.
 
 ## Status LED

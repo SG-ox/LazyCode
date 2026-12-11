@@ -5,8 +5,7 @@
 #include <bitset>
 #include <stdio.h>
 
-#include "app_config.h"
-#include "mapping_config.h"
+#include "profile.h"
 #include "scancode_map.h"
 
 namespace {
@@ -19,6 +18,8 @@ HWND  g_raw_wnd = nullptr;
 std::atomic<bool>     g_capturing{false};
 std::atomic<bool>     g_fallback{false};
 std::atomic<unsigned> g_toggles{0};
+std::atomic<uint8_t>  g_toggle_key{0x45};  // F12
+std::atomic<bool>     g_block{true};
 
 // Everything below is only touched on the main thread (hooks and WM_INPUT are
 // both dispatched there), so it needs no locking.
@@ -51,7 +52,7 @@ LRESULT CALLBACK keyboard_proc(int code, WPARAM wp, LPARAM lp) {
       scancode_to_hid(k->scanCode, (k->flags & LLKHF_EXTENDED) != 0, k->vkCode);
 
   // Capture toggle: handled here, never forwarded.
-  if (usage != 0 && usage == app::CAPTURE_TOGGLE_KEY) {
+  if (usage != 0 && usage == g_toggle_key.load()) {
     if (down && !g_toggle_held) capture::set_capturing(!g_capturing.load());
     g_toggle_held = down;
     return 1;
@@ -64,7 +65,7 @@ LRESULT CALLBACK keyboard_proc(int code, WPARAM wp, LPARAM lp) {
 
   if (usage) g_state->set_key(usage, down);
 
-  if (!app::BLOCK_INPUT_WHILE_CAPTURING) {
+  if (!g_block.load()) {
     g_os_key_down[vk] = down;
     return CallNextHookEx(nullptr, code, wp, lp);
   }
@@ -78,16 +79,16 @@ LRESULT CALLBACK keyboard_proc(int code, WPARAM wp, LPARAM lp) {
 // -----------------------------------------------------------------------------
 uint8_t button_mask(WPARAM msg, DWORD mouse_data, bool& down) {
   switch (msg) {
-    case WM_LBUTTONDOWN: down = true;  return cfg::MOUSE_LEFT;
-    case WM_LBUTTONUP:   down = false; return cfg::MOUSE_LEFT;
-    case WM_RBUTTONDOWN: down = true;  return cfg::MOUSE_RIGHT;
-    case WM_RBUTTONUP:   down = false; return cfg::MOUSE_RIGHT;
-    case WM_MBUTTONDOWN: down = true;  return cfg::MOUSE_MIDDLE;
-    case WM_MBUTTONUP:   down = false; return cfg::MOUSE_MIDDLE;
+    case WM_LBUTTONDOWN: down = true;  return (uint8_t)(1u << cfg::MOUSE_LEFT);
+    case WM_LBUTTONUP:   down = false; return (uint8_t)(1u << cfg::MOUSE_LEFT);
+    case WM_RBUTTONDOWN: down = true;  return (uint8_t)(1u << cfg::MOUSE_RIGHT);
+    case WM_RBUTTONUP:   down = false; return (uint8_t)(1u << cfg::MOUSE_RIGHT);
+    case WM_MBUTTONDOWN: down = true;  return (uint8_t)(1u << cfg::MOUSE_MIDDLE);
+    case WM_MBUTTONUP:   down = false; return (uint8_t)(1u << cfg::MOUSE_MIDDLE);
     case WM_XBUTTONDOWN:
     case WM_XBUTTONUP:
       down = (msg == WM_XBUTTONDOWN);
-      return HIWORD(mouse_data) == XBUTTON1 ? cfg::MOUSE_BACK : cfg::MOUSE_FORWARD;
+      return (uint8_t)(1u << (HIWORD(mouse_data) == XBUTTON1 ? cfg::MOUSE_BACK : cfg::MOUSE_FORWARD));
     default: return 0;
   }
 }
@@ -105,7 +106,7 @@ LRESULT CALLBACK mouse_proc(int code, WPARAM wp, LPARAM lp) {
     return CallNextHookEx(nullptr, code, wp, lp);
   }
 
-  const bool block = app::BLOCK_INPUT_WHILE_CAPTURING;
+  const bool block = g_block.load();
 
   switch (wp) {
     case WM_MOUSEMOVE:
@@ -173,6 +174,11 @@ LRESULT CALLBACK raw_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
 
 // -----------------------------------------------------------------------------
 namespace capture {
+
+void configure(uint8_t toggle_key, bool block_input) {
+  g_toggle_key.store(toggle_key);
+  g_block.store(block_input);
+}
 
 bool start(InputState* state) {
   g_state = state;

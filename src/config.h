@@ -1,13 +1,13 @@
 // =============================================================================
 //  config.h : firmware-only settings (pins, USB identity, LED, timing).
 //
-//  Key mapping and mouse-aim tuning are shared with the desktop app and live
-//  in lib/kbm_core/src/mapping_config.h.
+//  Key mapping and mouse-aim tuning are shared with the desktop app: the
+//  firmware uses the built-in profile in lib/kbm_core/src/default_profile.cpp.
 // =============================================================================
 #pragma once
 
 #include <stdint.h>
-#include "mapping_config.h"  // shared key/mouse mapping + aim tuning (lib/kbm_core)
+#include "profile.h"  // shared mapping + aim tuning types (lib/kbm_core)
 
 namespace cfg {
 

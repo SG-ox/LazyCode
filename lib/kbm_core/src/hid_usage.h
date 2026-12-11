@@ -4,7 +4,7 @@
 //  Both builds speak this one key language:
 //    * firmware : the USB keyboard reports these codes directly
 //    * desktop  : Windows scan codes are converted to these codes
-//  so KEY_MAP in mapping_config.h works unchanged on PC and on the board.
+//  so a profile works unchanged on PC and on the board.
 //  Codes name PHYSICAL key positions (US layout names), independent of the
 //  layout selected in Windows. WASD stays WASD on QWERTZ / Romanian layouts.
 // =============================================================================
