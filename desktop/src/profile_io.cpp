@@ -94,7 +94,7 @@ struct Reader {
     }
     if (ids.empty()) warn(path, "missing \"target\"");
     for (const auto& id : ids) {
-      cfg::Target target;
+      cfg::Target target = cfg::Target::None;
       if (!names::parse_target(id, target)) { warn(path, "unknown target '" + id + "'"); continue; }
       if (!b.add_target(target) && target != cfg::Target::None)
         warn(path, "more than 4 targets, '" + id + "' ignored");
@@ -248,8 +248,8 @@ bool profile_from_json(const std::string& text, ProfileDoc& out,
 
   if (const json* bh = r.object(root, "behaviour")) {
     for (auto it = bh->begin(); it != bh->end(); ++it) {
-      cfg::Target t;
-      cfg::Behaviour b;
+      cfg::Target t = cfg::Target::None;
+      cfg::Behaviour b = cfg::Behaviour::Normal;
       if (!names::parse_target(it.key(), t)) { r.warn("behaviour", "unknown target '" + it.key() + "'"); continue; }
       if (!it.value().is_string() || !names::parse_behaviour(it.value().get<std::string>(), b)) {
         r.warn("behaviour." + it.key(), "should be normal, toggle or turbo");

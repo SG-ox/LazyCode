@@ -83,11 +83,11 @@ void print_status(const XInputReport& r, float sens, bool aim, int player, uint8
     {XBTN::DPAD_UP, "Up"}, {XBTN::DPAD_DOWN, "Down"}, {XBTN::DPAD_LEFT, "Left"},
     {XBTN::DPAD_RIGHT, "Right"},
   };
-  char btn[96] = "";
+  std::string btn;
   for (const auto& b : kButtons) {
     if (r.buttons & b.bit) {
-      strncat(btn, b.name, sizeof(btn) - strlen(btn) - 2);
-      strncat(btn, " ", sizeof(btn) - strlen(btn) - 1);
+      btn += b.name;
+      btn += ' ';
     }
   }
   std::lock_guard<std::mutex> lock(g_console);
@@ -95,7 +95,7 @@ void print_status(const XInputReport& r, float sens, bool aim, int player, uint8
   if (layer > 1) snprintf(layer_txt, sizeof(layer_txt), " L%u", layer);
   printf("\r[%s] P%d LS %6d %6d  RS %6d %6d  LT %3u RT %3u  sens %.2f%s%s  %-28s",
          capture::capturing() ? "ON " : "off", player + 1, r.lx, r.ly, r.rx, r.ry, r.lt, r.rt,
-         (double)sens, aim ? "" : " (aim off)", layer_txt, btn);
+         (double)sens, aim ? "" : " (aim off)", layer_txt, btn.c_str());
   fflush(stdout);
 }
 
