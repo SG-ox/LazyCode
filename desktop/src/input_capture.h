@@ -38,6 +38,7 @@ void set_capturing(bool on);
 
 // True when mouse motion comes from the hook fallback instead of Raw Input.
 bool using_motion_fallback();
+bool blocking();  // block_input as configured
 
 // Incremented every time capture is toggled (lets the UI thread notice).
 unsigned toggle_count();

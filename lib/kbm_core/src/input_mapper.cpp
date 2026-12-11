@@ -89,10 +89,12 @@ void InputMapper::WheelTap::add(int32_t detents, uint8_t max_queued) {
   pending = (uint8_t)(p > max_queued ? max_queued : p);
 }
 
-bool InputMapper::WheelTap::tick(uint32_t now_ms, uint16_t press_ms, uint16_t release_ms) {
+bool InputMapper::WheelTap::tick(uint32_t now_ms, uint16_t press_ms, uint16_t release_ms,
+                                 const WheelTap& other) {
   if (pressed) {
     if (now_ms - changed_ms >= press_ms) { pressed = false; changed_ms = now_ms; }
-  } else if (pending && now_ms - changed_ms >= release_ms) {
+  } else if (pending && now_ms - changed_ms >= release_ms && !other.pressed &&
+             now_ms - other.changed_ms >= release_ms) {
     pending--;
     pressed = true;
     changed_ms = now_ms;
@@ -175,10 +177,12 @@ void InputMapper::release_all() {
 // -----------------------------------------------------------------------------
 XInputReport InputMapper::update(const InputSnapshot& in, float dt_s, uint32_t now_ms) {
   // ---- 1. Wheel detents become timed taps of a virtual "wheel" input ----
-  if (in.wheel > 0) wheel_up_.add(in.wheel, p_.wheel_max_queued);
-  if (in.wheel < 0) wheel_down_.add(-in.wheel, p_.wheel_max_queued);
-  wheel_up_held_   = wheel_up_.tick(now_ms, p_.wheel_press_ms, p_.wheel_release_ms);
-  wheel_down_held_ = wheel_down_.tick(now_ms, p_.wheel_press_ms, p_.wheel_release_ms);
+  // Scrolling the other way drops the taps still queued for the old direction,
+  // so a quick "one too far, one back" does not play out as a long detour.
+  if (in.wheel > 0) { wheel_down_.pending = 0; wheel_up_.add(in.wheel, p_.wheel_max_queued); }
+  if (in.wheel < 0) { wheel_up_.pending = 0; wheel_down_.add(-in.wheel, p_.wheel_max_queued); }
+  wheel_up_held_   = wheel_up_.tick(now_ms, p_.wheel_press_ms, p_.wheel_release_ms, wheel_down_);
+  wheel_down_held_ = wheel_down_.tick(now_ms, p_.wheel_press_ms, p_.wheel_release_ms, wheel_up_);
 
   // ---- 2. Layer: base-layer inputs bound to Layer2 / Layer3 ----
   Mask raw = 0;

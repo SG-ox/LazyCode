@@ -39,7 +39,9 @@ class InputMapper {
     bool     pressed = false;
     uint32_t changed_ms = 0;
     void add(int32_t detents, uint8_t max_queued);
-    bool tick(uint32_t now_ms, uint16_t press_ms, uint16_t release_ms);  // "held" this tick
+    // "Held" this tick. A new tap waits until `other` (the opposite wheel
+    // direction) is released too, so the two are never pressed together.
+    bool tick(uint32_t now_ms, uint16_t press_ms, uint16_t release_ms, const WheelTap& other);
   };
 
   struct Sequence {

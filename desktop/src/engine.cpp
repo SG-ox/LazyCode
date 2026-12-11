@@ -125,6 +125,7 @@ void worker_thread(cfg::Profile initial) {
   bool have_sent = false;
   unsigned seen_toggles = capture::toggle_count();
   bool seen_fallback = false;
+  int8_t mouse_visible = -1;  // per capture session, see Live
   bool seen_pad = false;
 
   while (g_running.load()) {
@@ -155,14 +156,27 @@ void worker_thread(cfg::Profile initial) {
     if (toggles != seen_toggles) {
       seen_toggles = toggles;
       mapper->release_all();
+      mouse_visible = -1;
       core_log("Capture %s\n", capture::capturing()
                                    ? "ON: keyboard and mouse now drive the controller"
                                    : "OFF: keyboard and mouse are back to normal");
     }
     const bool fb = capture::using_motion_fallback();
-    if (fb != seen_fallback) {
-      seen_fallback = fb;
-      core_log("Mouse motion source: %s\n", fb ? "hook fallback (Raw Input blocked)" : "Raw Input");
+    if (fb != seen_fallback) seen_fallback = fb;
+    // First movement after capture starts tells whether Windows' block also
+    // covers Raw Input. In fallback mode Raw Input went silent, so games that
+    // read it are blind to the mouse too. Otherwise they still see it.
+    if (capture::capturing() && mouse_visible < 0 && (snap.mouse_dx || snap.mouse_dy)) {
+      const bool hidden = fb && capture::blocking();
+      mouse_visible = hidden ? 0 : 1;
+      if (hidden)
+        core_log("Mouse: hidden from games (motion read in the hook, Raw Input is blocked)\n");
+      else if (!capture::blocking())
+        core_log("Mouse: visible to games, because \"Hide input from Windows\" is off\n");
+      else
+        core_log("Mouse: games that read Raw Input (many shooters do) still see mouse movement. "
+                 "They may switch between controller and keyboard prompts. "
+                 "Windows offers no way for an app to hide it; the hardware bridge avoids this.\n");
     }
 
     XInputReport r;  // neutral
@@ -197,6 +211,7 @@ void worker_thread(cfg::Profile initial) {
       g_live.layer = mapper->active_layer();
       g_live.capturing = capture::capturing();
       g_live.motion_fallback = fb;
+      g_live.mouse_visible = mouse_visible;
       g_live.pad_connected = pad_ok;
       g_live.player = player;
       g_live.rumble_large = rl;

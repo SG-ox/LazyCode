@@ -287,7 +287,7 @@ void App::sidebar() {
   }
 
   // Status at the bottom
-  const float bottom_h = ui::px(150);
+  const float bottom_h = ui::px(178);
   const float y = ImGui::GetWindowHeight() - bottom_h;
   if (ImGui::GetCursorPosY() < y) ImGui::SetCursorPosY(y);
   ImGui::Separator();
@@ -312,6 +312,15 @@ void App::sidebar() {
   } else {
     ui::status_dot(ui::col::danger, "No virtual controller");
     if (ui::link_button("Fix this")) page = PAGE_SETTINGS;
+  }
+  if (live.capturing && live.mouse_visible == 1) {
+    ui::status_dot(ui::col::warn, "Games can see the mouse");
+    if (ImGui::IsItemHovered())
+      ImGui::SetTooltip("Windows still passes mouse movement to games that read it directly\n"
+                        "(Raw Input). Some games then flip between controller and keyboard.\n"
+                        "An app cannot block that; the hardware bridge can. See the Log page.");
+  } else if (live.capturing && live.mouse_visible == 0) {
+    ui::status_dot(ui::col::ok, "Mouse hidden from games");
   }
   if (live.capturing && !live.aim_enabled) {
     ui::status_dot(ui::col::warn, "Mouse aim paused");

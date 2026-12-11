@@ -28,6 +28,9 @@ struct Live {
   uint8_t  layer = 1;
   bool     capturing = false;
   bool     motion_fallback = false;
+  // Can games still see mouse movement during this capture? -1: not known yet
+  // (mouse not moved since capture started), 0: hidden, 1: visible to games.
+  int8_t   mouse_visible = -1;
   bool     pad_connected = false;
   int      player = -1;    // XInput slot 0..3
   uint8_t  rumble_large = 0, rumble_small = 0;

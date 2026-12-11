@@ -332,6 +332,7 @@ void set_capturing(bool on) {
 }
 
 bool using_motion_fallback() { return g_fallback.load(); }
+bool blocking() { return g_block.load(); }
 unsigned toggle_count() { return g_toggles.load(); }
 
 }  // namespace capture
