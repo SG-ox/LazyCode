@@ -227,7 +227,11 @@ void page_sticks(App& app) {
     ch |= pct_row("Max turn speed", "Caps how far the stick goes, to limit the fastest turn.", &t.max_deflection, 0.2f, 1.0f);
     ch |= ui::slider_row("Response curve", "1 = straight. Above 1: finer aim near the centre. Below 1: snappier small moves.",
                          &t.curve_exponent, 0.3f, 3.0f, "%.2f");
-    ch |= ui::slider_row("Smoothing", "Evens out jitter. Raise it if the camera shakes, lower it if aim feels late.",
+    ch |= ui::slider_row("Averaging", "Measures mouse speed over this much recent movement instead of the newest "
+                         "report alone. This is the main cure for a shaky camera. Raise it if the camera shakes, "
+                         "lower it if aim feels late. 8 ms suits most mice.",
+                         &t.average_ms, 0.0f, 30.0f, "%.0f ms");
+    ch |= ui::slider_row("Smoothing", "Extra softening after the averaging. Lower it if aim feels late.",
                          &t.smoothing_ms, 0.0f, 30.0f, "%.1f ms");
 
     ImGui::Dummy(ImVec2(0, ui::px(2)));

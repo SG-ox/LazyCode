@@ -34,8 +34,9 @@ StickTranslator::StickTranslator(const cfg::StickTuning& tuning) { set_tuning(tu
 void StickTranslator::reset() {
   vx_ = vy_ = 0.0f;
   held_vx_ = held_vy_ = 0.0f;
-  since_motion_s_ = 0.0f;
+  since_motion_s_ = 1.0f;  // long ago: the next report starts fresh
   stopped_ = true;
+  hist_n_ = 0;
   out_x_ = out_y_ = 0;
 }
 
@@ -58,7 +59,7 @@ void StickTranslator::update(int32_t dx, int32_t dy, float dt_s) {
   const bool moving = (dx != 0 || dy != 0);
 
   // ---------------------------------------------------------------------------
-  // 1. Interval-aware velocity estimate (sample and hold).
+  // 1. Interval-aware velocity estimate (sample and hold), averaged below.
   //    A mouse report says "moved N counts since my previous report". The
   //    honest velocity is therefore N / (time since the previous report), not
   //    N / tick. Dividing by the gap since the last tick that carried motion
@@ -73,16 +74,42 @@ void StickTranslator::update(int32_t dx, int32_t dy, float dt_s) {
   // ---------------------------------------------------------------------------
   if (moving) {
     float gap;
-    if (stopped_) {
+    // A "stop" that lasted only a few ms was most likely late delivery (the
+    // PC paused the input thread), not the hand stopping. Then these counts
+    // were gathered over the whole pause: spreading them over one poll
+    // interval would turn the catch-up into a big flick of the stick.
+    const bool short_pause = stopped_ && since_motion_s_ <= RESUME_WINDOW_S;
+    if (stopped_ && !short_pause) {
       gap = interval_s_;  // first report after rest: assume one poll interval
+    } else if (short_pause) {
+      gap = since_motion_s_;
     } else {
       gap = since_motion_s_;
       const float g = clampf(gap, 0.001f, 0.032f);
       interval_s_ = g < interval_s_ ? g : interval_s_ + (g - interval_s_) * 0.1f;
     }
     if (gap < dt_s) gap = dt_s;
-    held_vx_ = (float)dx / gap;
-    held_vy_ = (float)dy / gap;
+    if (stopped_ && !short_pause) hist_n_ = 0;  // never average across a real stop
+
+    // Average over the newest reports that together span average_ms. Each
+    // report's counts belong to the time since the report before it, so the
+    // sum of counts over the sum of gaps is the true mean speed of that span.
+    // Slow movement (one count every 10 ms) still gives a steady speed, fast
+    // movement averages away the +/- 1 count rounding of every report.
+    hist_[hist_head_] = {gap, dx, dy};
+    hist_head_ = (hist_head_ + 1) % HISTORY;
+    if (hist_n_ < HISTORY) hist_n_++;
+    const float window = t_.average_ms * 0.001f;
+    float span = 0.0f, sx = 0.0f, sy = 0.0f;
+    for (int i = 0; i < hist_n_; i++) {
+      const Motion& m = hist_[(hist_head_ - 1 - i + HISTORY) % HISTORY];
+      span += m.gap_s;
+      sx += (float)m.dx;
+      sy += (float)m.dy;
+      if (span >= window) break;
+    }
+    held_vx_ = sx / span;
+    held_vy_ = sy / span;
     since_motion_s_ = 0.0f;
     stopped_ = false;
   } else if (!stopped_) {

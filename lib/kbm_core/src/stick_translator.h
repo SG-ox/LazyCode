@@ -5,7 +5,8 @@
 //  controller camera is RATE controlled (stick deflection = turn speed). The
 //  translator therefore estimates mouse VELOCITY and maps it to deflection:
 //
-//      counts --> interval-aware velocity (counts/s) --> stop detection
+//      counts --> interval-aware velocity, averaged over the latest reports
+//             --> stop detection
 //             --> smoothing --> normalise --> zero snap --> curve
 //             --> anti-deadzone + turn cap --> int16 stick axes
 //
@@ -40,7 +41,13 @@ class StickTranslator {
   cfg::StickTuning t_;
   float vx_ = 0.0f, vy_ = 0.0f;            // smoothed velocity, counts/s
   float held_vx_ = 0.0f, held_vy_ = 0.0f;  // velocity of the latest report, counts/s
-  float since_motion_s_ = 0.0f;            // time since the last tick with motion
+  float since_motion_s_ = 1.0f;            // time since the last tick with motion
+  // Recent ticks that carried motion, newest last (for average_ms).
+  static constexpr int HISTORY = 64;
+  static constexpr float RESUME_WINDOW_S = 0.016f;  // a pause up to this long may be late delivery
+  struct Motion { float gap_s; int32_t dx, dy; };  // gap_s: time since the previous motion tick
+  Motion hist_[HISTORY];
+  int hist_n_ = 0, hist_head_ = 0;
   float interval_s_ = 0.008f;              // learned mouse report interval (starts at 125 Hz)
   bool  stopped_ = true;
   int16_t out_x_ = 0, out_y_ = 0;

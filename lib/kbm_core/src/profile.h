@@ -131,8 +131,13 @@ struct StickTuning {
   //   1.0 = linear, <1.0 = more responsive to small motions, >1.0 = finer aim.
   float curve_exponent = 1.0f;
 
-  // Velocity smoothing time constant (ms). Hides USB-frame / tick jitter. 0 = off.
-  float smoothing_ms = 4.0f;
+  // Speed is measured over the latest mouse reports covering at least this
+  // many ms, instead of the newest report alone. Removes the wobble from
+  // whole-count rounding and uneven report delivery. 0 = newest report only.
+  float average_ms = 8.0f;
+
+  // Velocity smoothing time constant (ms), applied after the average. 0 = off.
+  float smoothing_ms = 2.0f;
 
   // When no motion arrives for max(stop_timeout_ms, stop_timeout_reports x
   // the measured mouse report interval), the hand has stopped. The stick then

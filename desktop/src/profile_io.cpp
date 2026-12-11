@@ -200,7 +200,7 @@ bool profile_from_json(const std::string& text, ProfileDoc& out,
     cfg::StickTuning& t = p.aim;
     r.unknown_keys(*rs, "right_stick",
                    {"sensitivity", "full_scale_cps", "y_ratio", "invert_y", "anti_deadzone",
-                    "deadzone_shape", "max_deflection", "curve", "smoothing_ms",
+                    "deadzone_shape", "max_deflection", "curve", "average_ms", "smoothing_ms",
                     "stop_timeout_ms", "stop_timeout_reports", "stop_decay_ms",
                     "zero_snap_moving", "zero_snap_stopping", "key_deflection",
                     "sensitivity_step", "sensitivity_min", "sensitivity_max"});
@@ -217,6 +217,7 @@ bool profile_from_json(const std::string& text, ProfileDoc& out,
     r.choice(*rs, s, "deadzone_shape", t.deadzone_shape, names::parse_shape, "radial, axial");
     r.number(*rs, s, "max_deflection", t.max_deflection, 0.05, 1.0);
     r.number(*rs, s, "curve", t.curve_exponent, 0.2, 5.0);
+    r.number(*rs, s, "average_ms", t.average_ms, 0.0, 60.0);
     r.number(*rs, s, "smoothing_ms", t.smoothing_ms, 0.0, 100.0);
     r.number(*rs, s, "stop_timeout_ms", t.stop_timeout_ms, 0.0, 200.0);
     r.number(*rs, s, "stop_timeout_reports", t.stop_timeout_reports, 1.0, 20.0);
@@ -335,6 +336,7 @@ std::string profile_to_json(const ProfileDoc& d) {
   rs["deadzone_shape"] = names::shape_id(t.deadzone_shape);
   rs["max_deflection"] = tidy(t.max_deflection);
   rs["curve"] = tidy(t.curve_exponent);
+  rs["average_ms"] = tidy(t.average_ms);
   rs["smoothing_ms"] = tidy(t.smoothing_ms);
   rs["stop_timeout_ms"] = tidy(t.stop_timeout_ms);
   rs["stop_timeout_reports"] = tidy(t.stop_timeout_reports);

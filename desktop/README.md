@@ -26,16 +26,28 @@ Every push to GitHub builds the app automatically:
 
 It is a single `kbm2pad.exe` with no DLLs and no installer.
 
-## Build it yourself (optional)
+## Build it on your own PC
 
-You need **Visual Studio 2022 Build Tools** (workload "Desktop development with C++") and **Git**. Open **"x64 Native Tools Command Prompt for VS 2022"** in the repository folder:
+No GitHub needed: one double-click builds the exe on your machine, in about 20 seconds after the first time.
 
-```bat
-cmake -S desktop -B build-desktop -A x64
-cmake --build build-desktop --config Release
+**Once:** open PowerShell and install the compiler and Git (about 3 GB, takes a while):
+
+```powershell
+winget install Microsoft.VisualStudio.2022.BuildTools --override "--quiet --wait --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended"
+winget install Git.Git
 ```
 
-The result is `build-desktop\Release\kbm2pad.exe`.
+Then get the code (in a new PowerShell window, so Git is found):
+
+```powershell
+git clone -b claude/rp2040-hid-xinput-bridge-yv6nb7 https://github.com/SG-ox/LazyCode.git
+```
+
+**Every time:** double-click `build.bat` in the `LazyCode` folder. The result is `dist\kbm2pad.exe`. `build.bat run` builds and starts it; `build.bat clean` starts the build from scratch if something odd happens. Close kbm2pad before building, or the new exe cannot replace it. `git pull` fetches the latest changes.
+
+The app keeps its profiles next to the exe, so the first time copy your `profiles` folder and `settings.json` from your old kbm2pad folder into `dist`.
+
+GitHub still builds every push as well (see Download above), so both ways stay available.
 
 ## Use
 
@@ -144,7 +156,8 @@ The sections below describe the file format.
 | | `deadzone_shape` | `radial` (most games) or `axial` |
 | | `max_deflection` | Cap on how far the stick goes, to limit the max turn speed |
 | | `curve` | 1 = linear, above 1 = finer aim near centre, below 1 = snappier small moves |
-| | `smoothing_ms` | Raise if the camera jitters, lower if it feels laggy |
+| | `average_ms` | Mouse speed is measured over this much recent movement (default 8). The main cure for a shaky camera: raise it if the camera shakes, lower it if aim feels late |
+| | `smoothing_ms` | Extra softening after the averaging (default 2). Lower it if aim feels laggy |
 | | `stop_timeout_ms`, `stop_timeout_reports`, `stop_decay_ms` | How quickly the camera stops when the mouse stops |
 | | `zero_snap_moving`, `zero_snap_stopping` | Below this, the stick is exactly centred (no drift) |
 | | `key_deflection` | How far `RsUp` / `RsDown` / `RsLeft` / `RsRight` keys push the stick |
