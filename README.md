@@ -1,6 +1,30 @@
-# LazyCode: Keyboard + Mouse to XInput Bridge (RP2040)
+# LazyCode: Keyboard + Mouse to XInput Controller
 
-Firmware for the **Adafruit Feather RP2040 with USB Type A Host** (#5723). Plug a USB hub with a keyboard and mouse into the Feather's USB-A port. The PC sees a single **wired Xbox 360 controller** (XInput) on the USB-C port. Use it for controller-only PC, cloud and emulated games.
+Play controller-only PC, cloud and emulated games with a keyboard and mouse. The game sees a single **Xbox 360 (XInput) controller**.
+
+The project is built in two stages that share one translation core:
+
+| Stage | What | Folder |
+|---|---|---|
+| **1. Software** | Windows app: hooks + Raw Input -> virtual Xbox 360 pad (ViGEmBus). No hardware needed. | [`desktop/`](desktop/README.md) |
+| **2. Hardware** | RP2040 USB bridge: keyboard + mouse plug into the board, the PC sees a real USB controller. | `src/` (this README) |
+| Shared | Mapping tables, WASD logic, mouse-to-stick maths. Identical on both. | `lib/kbm_core/` |
+
+```
+LazyCode/
+├── lib/kbm_core/src/      shared core: mapping_config.h, input_mapper, stick_translator, hid_usage.h
+├── desktop/               stage 1: Windows app (CMake)
+├── src/                   stage 2: RP2040 firmware (PlatformIO)
+└── platformio.ini
+```
+
+**Start with [`desktop/README.md`](desktop/README.md).** Tune the mapping and aim in `lib/kbm_core/src/mapping_config.h` on the PC, then build the firmware later with the same file.
+
+---
+
+# Stage 2: RP2040 hardware bridge
+
+Firmware for the **Adafruit Feather RP2040 with USB Type A Host** (#5723). Plug a USB hub with a keyboard and mouse into the board's USB-A port. The PC sees a single **wired Xbox 360 controller** (XInput) on the USB-C port.
 
 ```
  keyboard ─┐
@@ -69,9 +93,10 @@ TinyUSB has no XInput class, so the firmware adds one (`src/xinput_device.cpp`):
 | Core | Runs | Files |
 |---|---|---|
 | Core 1 | PIO USB host (`tuh_task`), hub enumeration, HID report parsing | `usb_host_handler.*`, `hid_report_parser.*` |
-| Core 0 | 1 kHz translation tick, XInput device, NeoPixel | `main.cpp`, `input_mapper.*`, `stick_translator.*`, `xinput_device.*`, `status_led.*` |
+| Core 0 | 1 kHz translation tick, XInput device, NeoPixel | `main.cpp`, `xinput_device.*`, `status_led.*`, plus `lib/kbm_core` (`input_mapper.*`, `stick_translator.*`) |
 | Shared | Cross-core hand-off | `shared_input.*` |
-| Config | Every tunable and the mapping tables | `config.h` |
+| Config | Pins, USB identity, LED | `src/config.h` |
+| Config | Mapping tables and aim tuning (shared with the desktop app) | `lib/kbm_core/src/mapping_config.h` |
 
 **Thread-safe hand-off (`shared_input`).** Key bitmap, mouse buttons and device counts are level state, so Core 1 just overwrites them. Mouse motion and wheel are **accumulated** by Core 1 and drained by Core 0 in `take()`. A double buffer would drop counts if Core 1 wrote twice between reads, so accumulators are the correct choice for relative devices. A single hardware spin lock (`critical_section_t`) guards both. Each critical section is a few word copies and takes well under 1 µs.
 
@@ -105,11 +130,11 @@ TinyUSB has no XInput class, so the firmware adds one (`src/xinput_device.cpp`):
 | F8 | Toggle mouse aim on/off (LED turns purple) |
 | Page Up / Page Down / End | Sensitivity +10 % / -10 % / reset |
 
-Edit `KEY_MAP`, `MOUSE_MAP` and the `WHEEL_*` settings in `src/config.h`. Several keys can drive the same target.
+Edit `KEY_MAP`, `MOUSE_MAP` and the `WHEEL_*` settings in `lib/kbm_core/src/mapping_config.h` (shared with the desktop app). Several keys can drive the same target.
 
 ## Mouse-to-stick tuning (`cfg::MOUSE_AIM`)
 
-The pipeline in `stick_translator.cpp`:
+The pipeline in `lib/kbm_core/src/stick_translator.cpp`:
 
 1. **Interval-aware velocity.** Counts are divided by the time since the previous report, not by the tick length, and held until the next report. A 125 Hz mouse and a 1000 Hz mouse moving at the same hand speed produce the same flat stick value, with no 8 ms sawtooth.
 2. **Stop detection.** After `max(stop_timeout_ms, stop_timeout_reports x measured report interval)` without motion, the held velocity drops to 0.

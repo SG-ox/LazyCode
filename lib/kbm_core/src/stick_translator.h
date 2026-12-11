@@ -14,7 +14,7 @@
 #pragma once
 
 #include <stdint.h>
-#include "config.h"
+#include "mapping_config.h"
 
 class StickTranslator {
  public:

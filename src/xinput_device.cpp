@@ -14,10 +14,6 @@
 // device stack from loop() keeps the two from racing.
 extern mutex_t __usb_mutex;
 
-bool XInputReport::operator==(const XInputReport& o) const {
-  return memcmp(this, &o, sizeof(XInputReport)) == 0;
-}
-
 namespace {
 
 constexpr uint8_t XINPUT_ITF_CLASS    = 0xFF;  // vendor specific

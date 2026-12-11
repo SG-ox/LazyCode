@@ -19,23 +19,7 @@
 
 #include <stdint.h>
 
-constexpr int KEY_BITMAP_WORDS = 8;  // 256 HID keyboard usages
-
-struct InputSnapshot {
-  uint32_t keys[KEY_BITMAP_WORDS];  // bit n = HID usage n is held (0xE0..0xE7 = modifiers)
-  uint8_t  mouse_buttons;           // bit0 L, bit1 R, bit2 M, bit3 back, bit4 forward ...
-  int32_t  mouse_dx;                // counts accumulated since the previous take()
-  int32_t  mouse_dy;
-  int32_t  wheel;                   // detents since the previous take(), + = away from user
-  uint8_t  keyboards;               // currently mounted keyboard devices
-  uint8_t  mice;                    // currently mounted mouse devices
-  uint8_t  usb_devices;             // all mounted devices on the host port (incl. hubs)
-  uint32_t reports;                 // total HID reports processed (activity counter)
-
-  bool key(uint8_t usage) const {
-    return (keys[usage >> 5] >> (usage & 31)) & 1u;
-  }
-};
+#include "input_snapshot.h"  // shared with the desktop app (lib/kbm_core)
 
 namespace shared_input {
 

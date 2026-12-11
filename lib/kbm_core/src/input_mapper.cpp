@@ -1,7 +1,7 @@
 #include "input_mapper.h"
 
 #include <math.h>
-#include "debug_log.h"
+#include "core_log.h"
 
 using cfg::Target;
 
@@ -80,6 +80,16 @@ int16_t InputMapper::left_axis(bool neg, bool pos, bool& prev_neg, bool& prev_po
 }
 
 // -----------------------------------------------------------------------------
+void InputMapper::release_all() {
+  rs_.reset();
+  prev_active_ = 0;
+  prev_l_ = prev_r_ = prev_u_ = prev_d_ = false;
+  last_x_ = last_y_ = 0;
+  wheel_up_ = WheelTap{};
+  wheel_down_ = WheelTap{};
+}
+
+// -----------------------------------------------------------------------------
 XInputReport InputMapper::update(const InputSnapshot& in, float dt_s, uint32_t now_ms) {
   // ---- 1. Collect every active target from keys, mouse buttons and wheel ----
   Mask active = 0;
@@ -102,13 +112,13 @@ XInputReport InputMapper::update(const InputSnapshot& in, float dt_s, uint32_t n
   if (edge(Target::ToggleMouseAim)) {
     aim_enabled_ = !aim_enabled_;
     rs_.reset();
-    LOG("[map] mouse aim %s\r\n", aim_enabled_ ? "ON" : "OFF");
+    core_log("[map] mouse aim %s\r\n", aim_enabled_ ? "ON" : "OFF");
   }
   if (edge(Target::SensUp))    rs_.set_sensitivity(rs_.sensitivity() * cfg::SENS_STEP);
   if (edge(Target::SensDown))  rs_.set_sensitivity(rs_.sensitivity() / cfg::SENS_STEP);
   if (edge(Target::SensReset)) rs_.set_sensitivity(cfg::MOUSE_AIM.sensitivity);
   if (edge(Target::SensUp) || edge(Target::SensDown) || edge(Target::SensReset))
-    LOG("[map] sensitivity %.2f\r\n", (double)rs_.sensitivity());
+    core_log("[map] sensitivity %.2f\r\n", (double)rs_.sensitivity());
 
   XInputReport r;
 

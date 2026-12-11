@@ -1,3 +1,5 @@
 .pio/
 .vscode/
 *.uf2
+build-desktop/
+build*/

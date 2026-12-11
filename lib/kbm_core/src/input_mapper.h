@@ -1,20 +1,22 @@
 // =============================================================================
 //  input_mapper.h : turns one InputSnapshot (keys + mouse) into an XInput report
-//  using the tables in config.h. Runs on Core 0 at the 1 kHz translation tick.
+//  using the tables in mapping_config.h. Platform independent: runs on Core 0
+//  of the RP2040 and on the desktop app's 1 kHz worker thread.
 // =============================================================================
 #pragma once
 
 #include <stdint.h>
-#include "config.h"
-#include "shared_input.h"
+#include "input_snapshot.h"
+#include "mapping_config.h"
 #include "stick_translator.h"
-#include "xinput_device.h"
+#include "xinput_report.h"
 
 class InputMapper {
  public:
   XInputReport update(const InputSnapshot& in, float dt_s, uint32_t now_ms);
 
   bool  mouse_aim_enabled() const { return aim_enabled_; }
+  void  release_all();  // forget held state (e.g. when capture is paused)
   float sensitivity() const { return rs_.sensitivity(); }
 
  private:
